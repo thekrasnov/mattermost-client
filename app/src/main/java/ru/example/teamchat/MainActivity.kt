@@ -1,0 +1,2275 @@
+package ru.example.teamchat
+
+import android.Manifest
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.os.Build
+import android.provider.ContactsContract
+import android.provider.OpenableColumns
+import android.provider.Settings
+import android.content.ContextWrapper
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.InsertPhoto
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.InsertEmoticon
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PersonOutline
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.StopCircle
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.WindowCompat
+import androidx.core.content.ContextCompat
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import java.util.concurrent.Executors
+import java.io.File
+import java.util.Locale
+import java.security.MessageDigest
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private enum class AppThemeMode { SYSTEM, LIGHT, DARK }
+
+internal data class ChatItem(
+    val id: String,
+    val name: String,
+    val preview: String,
+    val time: String,
+    val unread: Int = 0,
+    val initials: String,
+    val isChannel: Boolean = false,
+    val channelId: String? = null,
+    val lastActivityAt: Long = 0L
+)
+
+private data class PhoneContact(val name: String, val number: String)
+
+internal data class MessageAttachment(
+    val id: String,
+    val name: String,
+    val mimeType: String,
+    val size: Long
+)
+
+internal data class MessageItem(
+    val text: String,
+    val time: String,
+    val mine: Boolean,
+    val read: Boolean = false,
+    val audioFileId: String? = null,
+    val attachments: List<MessageAttachment> = emptyList(),
+    val createdAt: Long = 0L
+)
+
+private val networkExecutor = Executors.newSingleThreadExecutor()
+private val mainThreadHandler = Handler(Looper.getMainLooper())
+private const val MESSAGE_NOTIFICATION_CHANNEL = "mattermost_messages"
+
+private fun postNewMessageNotification(context: android.content.Context, channelId: String, title: String, newCount: Int, preview: String? = null) {
+    if (Build.VERSION.SDK_INT >= 33 &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    ) return
+    val notificationId = channelId.hashCode()
+    val intent = Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        putExtra("open_channel_id", channelId)
+    }
+    val pendingIntent = PendingIntent.getActivity(
+        context,
+        notificationId,
+        intent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+    val notification = Notification.Builder(context, MESSAGE_NOTIFICATION_CHANNEL)
+        .setSmallIcon(android.R.drawable.sym_action_chat)
+        .setContentTitle(title)
+        .setContentText(preview?.takeIf { it.isNotBlank() } ?: if (newCount == 1) "Новое сообщение" else "Новых сообщений: $newCount")
+        .setNumber(newCount)
+        .setCategory(Notification.CATEGORY_MESSAGE)
+        .setAutoCancel(true)
+        .setContentIntent(pendingIntent)
+        .build()
+    context.getSystemService(NotificationManager::class.java).notify(notificationId, notification)
+}
+
+private fun clearExpiredAttachmentCache(context: android.content.Context) {
+    val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+    val voiceFiles = context.cacheDir.listFiles()?.filter { it.name.startsWith("voice-") }.orEmpty()
+    val sharedFiles = File(context.cacheDir, "shared-attachments").listFiles()?.toList().orEmpty()
+    (voiceFiles + sharedFiles).filter { it.lastModified() < cutoff }.forEach { it.delete() }
+}
+
+private fun decodeAvatar(bytes: ByteArray?): ImageBitmap? {
+    if (bytes == null || bytes.isEmpty()) return null
+    return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+}
+
+private data class UpdateCheckResult(val status: String, val installerUri: Uri? = null)
+
+private fun signingCertificateDigests(info: android.content.pm.PackageInfo): Set<String> {
+    val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        info.signingInfo?.apkContentsSigners
+    } else {
+        @Suppress("DEPRECATION")
+        info.signatures
+    }
+    return signatures.orEmpty().map { signature ->
+        MessageDigest.getInstance("SHA-256").digest(signature.toByteArray()).joinToString("") { byte -> "%02x".format(byte) }
+    }.toSet()
+}
+
+private val sampleChats = listOf(
+    ChatItem("alex", "Александр Краснов", "Привет! Проверим новый клиент", "22:20", 1, "АК"),
+    ChatItem("it", "Команда IT", "Сервер доступен", "21:56", 3, "IT", true),
+    ChatItem("announcements", "Общие объявления", "Плановое обслуживание в пятницу", "21:30", 0, "ОБ", true),
+    ChatItem("support", "Поддержка", "Заявка принята", "Вчера", 1, "П")
+)
+
+class MainActivity : ComponentActivity() {
+    private val requestedChatChannelId = mutableStateOf<String?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        clearExpiredAttachmentCache(this)
+        requestedChatChannelId.value = intent.getStringExtra("open_channel_id")
+        enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(MESSAGE_NOTIFICATION_CHANNEL, "Сообщения", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "Новые сообщения в чатах Mattermost"
+                }
+            )
+        }
+        setContent {
+            TeamChatApp(requestedChatChannelId.value) { requestedChatChannelId.value = null }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        requestedChatChannelId.value = intent.getStringExtra("open_channel_id")
+    }
+}
+
+@Composable
+private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatConsumed: () -> Unit = {}) {
+    var selectedSection by remember { mutableStateOf("Чаты") }
+    var selectedChat by remember { mutableStateOf<ChatItem?>(null) }
+    val uiContext = LocalContext.current
+    val context = uiContext.applicationContext
+    val view = LocalView.current
+    val notificationPrefs = remember { context.getSharedPreferences("teamchat_notifications", 0) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val appearancePrefs = remember { context.getSharedPreferences("teamchat_appearance", 0) }
+    var themeMode by remember {
+        mutableStateOf(
+            runCatching { AppThemeMode.valueOf(appearancePrefs.getString("theme_mode", "SYSTEM") ?: "SYSTEM") }
+                .getOrDefault(AppThemeMode.SYSTEM)
+        )
+    }
+    val darkTheme = when (themeMode) {
+        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.DARK -> true
+    }
+    SideEffect {
+        var currentContext = uiContext
+        while (currentContext is ContextWrapper && currentContext !is Activity) {
+            currentContext = currentContext.baseContext
+        }
+        val window = (currentContext as? Activity)?.window
+        if (window != null) {
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !darkTheme
+                isAppearanceLightNavigationBars = !darkTheme
+            }
+        }
+    }
+    val appColorScheme = if (darkTheme) {
+        darkColorScheme(
+            primary = Color(0xFF8BB9E8),
+            onPrimary = Color(0xFF102030),
+            secondary = Color(0xFFAEC9E6),
+            secondaryContainer = Color(0xFF31485F),
+            background = Color(0xFF101820),
+            surface = Color(0xFF18232E),
+            surfaceVariant = Color(0xFF253342),
+            onSurface = Color(0xFFE5EDF5),
+            onSurfaceVariant = Color(0xFFA9B6C3)
+        )
+    } else {
+        lightColorScheme(
+            primary = Color(0xFF557CA9),
+            onPrimary = Color.White,
+            secondary = Color(0xFF718BAA),
+            secondaryContainer = Color(0xFFE1E9F2),
+            background = Color(0xFFEEF2F6),
+            surface = Color(0xFFF8FAFC),
+            surfaceVariant = Color(0xFFE7ECF2),
+            onSurface = Color(0xFF273444),
+            onSurfaceVariant = Color(0xFF788493)
+        )
+    }
+    val updateThemeMode: (AppThemeMode) -> Unit = { mode ->
+        themeMode = mode
+        appearancePrefs.edit().putString("theme_mode", mode.name).apply()
+    }
+    val sessionStore = remember { MattermostSessionStore(context) }
+    var serverUrl by remember { mutableStateOf(sessionStore.serverUrl) }
+    var sessionToken by remember { mutableStateOf(sessionStore.readToken()) }
+    var currentUser by remember { mutableStateOf<MattermostUser?>(null) }
+    var profileAvatar by remember { mutableStateOf<ImageBitmap?>(null) }
+    var isProfileSaving by remember { mutableStateOf(false) }
+    var profileStatus by remember { mutableStateOf("") }
+    val serverChats = remember { mutableStateListOf<ChatItem>() }
+    val pinnedPrefs = remember { context.getSharedPreferences("teamchat_pinned_chats", 0) }
+    var pinnedChatIds by remember {
+        mutableStateOf(pinnedPrefs.getStringSet("ids", emptySet()).orEmpty().toSet())
+    }
+    var isConnecting by remember { mutableStateOf(false) }
+    var connectionStatus by remember { mutableStateOf("") }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var updateStatus by remember { mutableStateOf("") }
+    var pendingUpdateUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingUpdateTitle by remember { mutableStateOf("") }
+    var showUpdatePrompt by remember { mutableStateOf(false) }
+    val installUpdate: (Uri) -> Unit = { installerUri ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            updateStatus = "Разрешите установку обновлений для приложения, затем нажмите «Установить» ещё раз"
+            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        } else {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(installerUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(intent, "Установить обновление").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+    val checkForUpdate: () -> Unit = {
+        if (!isCheckingUpdate) {
+            isCheckingUpdate = true
+            updateStatus = "Проверяем GitHub Releases…"
+            networkExecutor.execute {
+                runCatching {
+                    val release = GithubReleaseApi().latestApk()
+                        ?: return@runCatching UpdateCheckResult("В GitHub пока нет опубликованного APK")
+                    val updateDirectory = File(context.cacheDir, "updates").apply { mkdirs() }
+                    val safeName = release.name.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "update.apk" }
+                    val apkFile = File(updateDirectory, "${release.version}_$safeName").apply {
+                        writeBytes(GithubReleaseApi().downloadApk(release))
+                    }
+                    val packageManager = context.packageManager
+                    val signingFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        PackageManager.GET_SIGNING_CERTIFICATES
+                    } else {
+                        @Suppress("DEPRECATION")
+                        PackageManager.GET_SIGNATURES
+                    }
+                    @Suppress("DEPRECATION")
+                    val archive = packageManager.getPackageArchiveInfo(apkFile.absolutePath, signingFlag)
+                        ?: throw IllegalStateException("Файл в канале не является корректным APK")
+                    if (archive.packageName != context.packageName) {
+                        throw IllegalStateException("APK предназначен для другого приложения")
+                    }
+                    @Suppress("DEPRECATION")
+                    val installed = packageManager.getPackageInfo(context.packageName, signingFlag)
+                    val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) archive.longVersionCode else archive.versionCode.toLong()
+                    val installedCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) installed.longVersionCode else installed.versionCode.toLong()
+                    if (archiveCode <= installedCode) {
+                        return@runCatching UpdateCheckResult("Установлена последняя версия (${installed.versionName ?: ""})")
+                    }
+                    val installedSigners = signingCertificateDigests(installed)
+                    val updateSigners = signingCertificateDigests(archive)
+                    if (installedSigners.isEmpty() || updateSigners != installedSigners) {
+                        throw SecurityException("Подпись APK не совпадает с установленным приложением; обновление заблокировано")
+                    }
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", apkFile)
+                    UpdateCheckResult("Доступна версия ${archive.versionName ?: release.version} (${release.version})", uri)
+                }.onSuccess { result ->
+                    mainThreadHandler.post {
+                        isCheckingUpdate = false
+                        updateStatus = result.status
+                        if (result.installerUri != null) {
+                            pendingUpdateUri = result.installerUri
+                            pendingUpdateTitle = result.status
+                            showUpdatePrompt = true
+                        }
+                    }
+                }.onFailure { error ->
+                    mainThreadHandler.post {
+                        isCheckingUpdate = false
+                        updateStatus = error.message ?: "Не удалось проверить обновления"
+                    }
+                }
+            }
+        }
+    }
+    BackHandler(enabled = selectedChat != null) {
+        selectedChat = null
+    }
+    val conversations = remember {
+        mutableMapOf(
+            "alex" to mutableStateListOf(
+                MessageItem("Привет! Как тебе новый интерфейс?", "22:12", false),
+                MessageItem("Выглядит хорошо. Можно добавить отправку файлов.", "22:15", true, read = true),
+                MessageItem("Техническое задание.pdf · 2,4 МБ", "22:18", false),
+                MessageItem("Отлично, посмотрю сегодня.", "22:20", true, read = true)
+            )
+        )
+    }
+
+    LaunchedEffect(currentUser?.id) {
+        if (currentUser == null || Build.VERSION.SDK_INT < 33 || notificationPrefs.getBoolean("permission_prompted", false)) return@LaunchedEffect
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationPrefs.edit().putBoolean("permission_prompted", true).apply()
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    LaunchedEffect(sessionToken, currentUser?.id) {
+        val token = sessionToken ?: return@LaunchedEffect
+        val userId = currentUser?.id ?: return@LaunchedEffect
+        val lastCounts = serverChats.associate { it.id to it.unread }.toMutableMap()
+        while (true) {
+            delay(10_000)
+            val channelIds = serverChats.mapNotNull { it.channelId }
+            if (channelIds.isEmpty()) continue
+            val (freshCounts, latestMessages) = withContext(Dispatchers.IO) {
+                val api = MattermostApi(serverUrl)
+                val counts = api.unreadCounts(userId, channelIds, token)
+                val changed = channelIds.filter { channelId ->
+                    val index = serverChats.indexOfFirst { it.channelId == channelId }
+                    index >= 0 && (counts[channelId] ?: 0) > (lastCounts[channelId] ?: serverChats[index].unread)
+                }
+                counts to api.latestPosts(changed, userId, token)
+            }
+            freshCounts.forEach { (channelId, unread) ->
+                val index = serverChats.indexOfFirst { it.channelId == channelId }
+                if (index < 0) return@forEach
+                val chat = serverChats[index]
+                val previous = lastCounts[channelId] ?: chat.unread
+                val latest = latestMessages[channelId]
+                if (unread > previous && selectedChat?.channelId != channelId) {
+                    postNewMessageNotification(context, channelId, chat.name, unread - previous, latest?.preview?.removePrefix("Вы: "))
+                }
+                if (chat.unread != unread || latest != null) {
+                    serverChats[index] = chat.copy(
+                        unread = unread,
+                        preview = latest?.preview ?: chat.preview,
+                        time = latest?.time ?: chat.time,
+                        lastActivityAt = latest?.createAt ?: chat.lastActivityAt
+                    )
+                }
+                lastCounts[channelId] = unread
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        checkForUpdate()
+        val savedToken = sessionToken ?: return@LaunchedEffect
+        isConnecting = true
+        connectionStatus = "Подключаемся к Mattermost…"
+        networkExecutor.execute {
+            runCatching {
+                val api = MattermostApi(serverUrl)
+                val user = api.currentUser(savedToken)
+                val channelData = api.channels(user.id, savedToken)
+                val latestMessages = api.latestPosts(channelData.map { it.id }, user.id, savedToken)
+                val channels = channelData.map { channel ->
+                    val latest = latestMessages[channel.id]
+                    ChatItem(
+                        id = channel.id,
+                        name = channel.displayName.ifBlank { channel.name },
+                        preview = latest?.preview ?: "Нет сообщений",
+                        time = latest?.time ?: "",
+                        unread = channel.unreadCount,
+                        initials = channel.displayName.take(2).uppercase().ifBlank { "MM" },
+                        isChannel = channel.type == "O" || channel.type == "P",
+                        channelId = channel.id,
+                        lastActivityAt = latest?.createAt ?: channel.lastPostAt
+                    )
+                }
+                val avatar = runCatching { decodeAvatar(api.profileImage(user.id, savedToken)) }.getOrNull()
+                mainThreadHandler.post {
+                    currentUser = user
+                    profileAvatar = avatar
+                    serverChats.clear()
+                    serverChats.addAll(channels)
+                    isConnecting = false
+                    connectionStatus = "Подключено к серверу"
+                }
+            }.onFailure { error ->
+                mainThreadHandler.post {
+                    sessionStore.clear()
+                    sessionToken = null
+                    currentUser = null
+                    serverChats.clear()
+                    isConnecting = false
+                    connectionStatus = error.message ?: "Не удалось подключиться"
+                }
+            }
+        }
+    }
+
+    val connectToMattermost: (String, String, String) -> Unit = { address, login, password ->
+        val normalizedAddress = if (address.startsWith("https://", true)) address.trimEnd('/')
+            else if (address.startsWith("http://", true)) ""
+            else "https://${address.trim().trimEnd('/')}"
+        if (normalizedAddress.isBlank()) {
+            connectionStatus = "Для подключения через интернет нужен HTTPS-адрес сервера"
+        } else {
+            isConnecting = true
+            connectionStatus = "Подключаемся…"
+            networkExecutor.execute {
+                runCatching {
+                    val api = MattermostApi(normalizedAddress)
+                    val (newToken, user) = api.login(login.trim(), password)
+                    val channelData = api.channels(user.id, newToken)
+                    val latestMessages = api.latestPosts(channelData.map { it.id }, user.id, newToken)
+                    val channels = channelData.map { channel ->
+                        val latest = latestMessages[channel.id]
+                        ChatItem(
+                            id = channel.id,
+                            name = channel.displayName.ifBlank { channel.name },
+                            preview = latest?.preview ?: "Нет сообщений",
+                            time = latest?.time ?: "",
+                            unread = channel.unreadCount,
+                            initials = channel.displayName.take(2).uppercase().ifBlank { "MM" },
+                            isChannel = channel.type == "O" || channel.type == "P",
+                            channelId = channel.id,
+                            lastActivityAt = latest?.createAt ?: channel.lastPostAt
+                        )
+                    }
+                    val avatar = runCatching { decodeAvatar(api.profileImage(user.id, newToken)) }.getOrNull()
+                    mainThreadHandler.post {
+                        serverUrl = normalizedAddress
+                        sessionStore.serverUrl = normalizedAddress
+                        sessionStore.saveToken(newToken)
+                        sessionToken = newToken
+                        currentUser = user
+                        profileAvatar = avatar
+                        serverChats.clear()
+                        serverChats.addAll(channels)
+                        selectedSection = "Чаты"
+                        isConnecting = false
+                        connectionStatus = "Подключено · каналов: ${channels.size}"
+                        checkForUpdate()
+                    }
+                }.onFailure { error ->
+                    mainThreadHandler.post {
+                        isConnecting = false
+                        connectionStatus = error.message ?: "Ошибка подключения к серверу"
+                    }
+                }
+            }
+        }
+    }
+
+    val disconnectFromMattermost = {
+        sessionStore.clear()
+        sessionToken = null
+        currentUser = null
+        profileAvatar = null
+        serverChats.clear()
+        selectedChat = null
+        connectionStatus = "Сеанс завершён"
+    }
+
+    val saveProfile: (String, String) -> Unit = { firstName, lastName ->
+        val user = currentUser
+        val token = sessionToken
+        if (user != null && token != null && !isProfileSaving) {
+            isProfileSaving = true
+            profileStatus = "Сохраняем изменения…"
+            networkExecutor.execute {
+                runCatching { MattermostApi(serverUrl).updateProfile(user.id, firstName.trim(), lastName.trim(), token) }
+                    .onSuccess { updatedUser ->
+                        mainThreadHandler.post {
+                            currentUser = updatedUser
+                            isProfileSaving = false
+                            profileStatus = "Профиль обновлён"
+                        }
+                    }
+                    .onFailure { error ->
+                        mainThreadHandler.post {
+                            isProfileSaving = false
+                            profileStatus = error.message ?: "Не удалось сохранить профиль"
+                        }
+                    }
+            }
+        }
+    }
+
+    val uploadAvatar: (Uri) -> Unit = { uri ->
+        val user = currentUser
+        val token = sessionToken
+        if (user != null && token != null && !isProfileSaving) {
+            isProfileSaving = true
+            profileStatus = "Загружаем фото…"
+            networkExecutor.execute {
+                runCatching {
+                    val resolver = context.contentResolver
+                    val imageBytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalStateException("Не удалось прочитать выбранное фото")
+                    if (imageBytes.size > 20 * 1024 * 1024) {
+                        throw IllegalStateException("Размер фото превышает 20 МБ")
+                    }
+                    val mimeType = resolver.getType(uri) ?: "image/jpeg"
+                    val api = MattermostApi(serverUrl)
+                    api.uploadProfileImage(user.id, imageBytes, mimeType, token)
+                    decodeAvatar(api.profileImage(user.id, token, System.currentTimeMillis()) ?: imageBytes)
+                        ?: throw IllegalStateException("Сервер не вернул загруженное фото")
+                }
+                    .onSuccess { avatar ->
+                        mainThreadHandler.post {
+                            profileAvatar = avatar
+                            isProfileSaving = false
+                            profileStatus = "Фото профиля обновлено"
+                        }
+                    }
+                    .onFailure { error ->
+                        mainThreadHandler.post {
+                            isProfileSaving = false
+                            profileStatus = error.message ?: "Не удалось загрузить фото"
+                        }
+                    }
+            }
+        }
+    }
+
+    val togglePinnedChat: (String) -> Unit = { chatId ->
+        val updated = pinnedChatIds.toMutableSet().apply {
+            if (!add(chatId)) remove(chatId)
+        }
+        pinnedChatIds = updated
+        pinnedPrefs.edit().putStringSet("ids", updated).apply()
+    }
+    val updateChatPreview: (String, MessageItem) -> Unit = { chatId, message ->
+        val index = serverChats.indexOfFirst { it.id == chatId }
+        if (index >= 0) {
+            serverChats[index] = serverChats[index].copy(
+                preview = if (message.text.isNotBlank()) {
+                    if (message.mine) "Вы: ${message.text}" else message.text
+                } else {
+                    message.attachments.firstOrNull()?.name ?: "Вложение"
+                },
+                time = message.time,
+                lastActivityAt = System.currentTimeMillis()
+            )
+        }
+    }
+    val openChat: (ChatItem) -> Unit = { chat ->
+        selectedChat = chat
+        val index = serverChats.indexOfFirst { it.id == chat.id }
+        if (index >= 0 && serverChats[index].unread > 0) {
+            serverChats[index] = serverChats[index].copy(unread = 0)
+            context.getSystemService(NotificationManager::class.java).cancel(chat.channelId?.hashCode() ?: chat.id.hashCode())
+        }
+        val userId = currentUser?.id
+        val token = sessionToken
+        val channelId = chat.channelId
+        if (userId != null && token != null && channelId != null) {
+            networkExecutor.execute { runCatching { MattermostApi(serverUrl).markChannelViewed(userId, channelId, token) } }
+        }
+    }
+
+    LaunchedEffect(requestedChatChannelId, serverChats.size) {
+        val channelId = requestedChatChannelId ?: return@LaunchedEffect
+        val chat = serverChats.firstOrNull { it.channelId == channelId } ?: return@LaunchedEffect
+        selectedSection = "Чаты"
+        openChat(chat)
+        onRequestedChatConsumed()
+    }
+
+    MaterialTheme(colorScheme = appColorScheme) {
+        AnimatedContent(
+            targetState = selectedChat,
+            transitionSpec = {
+                val enteringChat = targetState != null
+                val direction = if (enteringChat) 1 else -1
+                (slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it * direction } +
+                    fadeIn(tween(180))) togetherWith
+                    (slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it * direction } +
+                        fadeOut(tween(180)))
+            },
+            label = "chat-open-close-transition"
+        ) { targetChat ->
+          if (targetChat != null) {
+            val chat = targetChat
+            val messages = conversations.getOrPut(chat.id) { mutableStateListOf() }
+            ConversationScreen(
+                chat = chat,
+                messages = messages,
+                onBack = { selectedChat = null },
+                serverUrl = serverUrl,
+                sessionToken = sessionToken,
+                currentUserId = currentUser?.id,
+                onMessageSent = { updateChatPreview(chat.id, it) }
+            )
+          } else if (sessionToken != null && currentUser == null) {
+            Box(
+                Modifier.fillMaxSize().background(appColorScheme.background),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    CircularProgressIndicator(color = appColorScheme.primary)
+                    Text("Подключаемся к Mattermost…", color = appColorScheme.onSurfaceVariant, fontSize = 14.sp)
+                }
+            }
+          } else {
+            MainSection(
+                section = selectedSection,
+                onSection = { selectedSection = it },
+                onChat = openChat,
+                chats = if (currentUser != null) serverChats else sampleChats,
+                pinnedChatIds = pinnedChatIds,
+                onTogglePinnedChat = togglePinnedChat,
+                isDarkTheme = darkTheme,
+                profileContent = { modifier ->
+                    ProfileScreen(
+                        connectedUser = currentUser,
+                        avatar = profileAvatar,
+                        isSaving = isProfileSaving,
+                        status = profileStatus,
+                        onSaveProfile = saveProfile,
+                        onUploadAvatar = uploadAvatar,
+                        modifier = modifier
+                    )
+                },
+                settingsContent = { modifier ->
+                    SettingsScreen(
+                        themeMode = themeMode,
+                        onThemeMode = updateThemeMode,
+                        serverUrl = serverUrl,
+                        connectedUser = currentUser,
+                        isConnecting = isConnecting,
+                        connectionStatus = connectionStatus,
+                        onConnect = connectToMattermost,
+                        onDisconnect = disconnectFromMattermost,
+                        onRequestNotificationPermission = {
+                            if (Build.VERSION.SDK_INT >= 33) notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        },
+                        isCheckingUpdate = isCheckingUpdate,
+                        updateStatus = updateStatus,
+                        onCheckForUpdate = checkForUpdate,
+                        modifier = modifier
+                    )
+                }
+            )
+          }
+        }
+        if (showUpdatePrompt && pendingUpdateUri != null) {
+            AlertDialog(
+                onDismissRequest = {
+                    showUpdatePrompt = false
+                    pendingUpdateUri = null
+                },
+                title = { Text("Доступно обновление") },
+                text = { Text("${pendingUpdateTitle}. Файл прошёл проверку приложения и цифровой подписи. Установить сейчас?") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pendingUpdateUri?.let(installUpdate)
+                        showUpdatePrompt = false
+                    }) { Text("Установить") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        showUpdatePrompt = false
+                        pendingUpdateUri = null
+                    }) { Text("Позже") }
+                }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MainSection(
+    section: String,
+    onSection: (String) -> Unit,
+    onChat: (ChatItem) -> Unit,
+    chats: List<ChatItem>,
+    pinnedChatIds: Set<String>,
+    onTogglePinnedChat: (String) -> Unit,
+    isDarkTheme: Boolean,
+    profileContent: @Composable (Modifier) -> Unit,
+    settingsContent: @Composable (Modifier) -> Unit
+) {
+    val swipeThreshold = with(LocalDensity.current) { 64.dp.toPx() }
+    val navSurfaceColor = if (isDarkTheme) Color(0xE6293541) else Color(0xF2F1F3F5)
+    val navTextColor = if (isDarkTheme) Color(0xFFB8C3CE) else Color(0xFF737D87)
+    val navSelectedColor = if (isDarkTheme) Color(0xFF55B7F3) else Color(0xFF58636E)
+    val navSelectionBackground = if (isDarkTheme) Color(0x3355B7F3) else Color(0xFFE2E6EA)
+    Scaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(section, swipeThreshold) {
+                var horizontalDrag = 0f
+                detectHorizontalDragGestures(
+                    onHorizontalDrag = { _, dragAmount -> horizontalDrag += dragAmount },
+                    onDragEnd = {
+                        if (kotlin.math.abs(horizontalDrag) >= swipeThreshold) {
+                            val sections = listOf("Чаты", "Контакты", "Профиль", "Настройки")
+                            val currentIndex = sections.indexOf(section).coerceAtLeast(0)
+                            val nextIndex = (currentIndex + if (horizontalDrag < 0) 1 else -1)
+                                .coerceIn(sections.indices)
+                            if (nextIndex != currentIndex) onSection(sections[nextIndex])
+                        }
+                        horizontalDrag = 0f
+                    },
+                    onDragCancel = { horizontalDrag = 0f }
+                )
+            },
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.navigationBars,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("ГК Боливар", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(section, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                },
+                actions = {
+                    IconButton(onClick = {}) { Icon(Icons.Default.Search, "Поиск", tint = MaterialTheme.colorScheme.onSurface) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+            )
+        },
+        bottomBar = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 24.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(30.dp),
+                    color = navSurfaceColor,
+                    contentColor = if (isDarkTheme) Color.White else Color(0xFF4F5963),
+                    shadowElevation = if (isDarkTheme) 10.dp else 6.dp,
+                    border = BorderStroke(1.dp, if (isDarkTheme) Color.White.copy(alpha = 0.14f) else Color(0xFFDDE1E5))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp)
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val items = listOf(
+                            Triple("Чаты", Icons.Default.ChatBubbleOutline, ""),
+                            Triple("Контакты", Icons.Default.Contacts, ""),
+                            Triple("Профиль", Icons.Default.PersonOutline, ""),
+                            Triple("Настройки", Icons.Default.Settings, "")
+                        )
+                        items.forEach { (label, icon, _) ->
+                            val selected = section == label
+                            val selectionColor by animateColorAsState(
+                                targetValue = if (selected) navSelectionBackground else Color.Transparent,
+                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                label = "bottom-nav-selection"
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp)
+                                    .clip(RoundedCornerShape(26.dp))
+                                    .background(selectionColor)
+                                    .clickable { onSection(label) },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(icon, contentDescription = label, tint = if (selected) navSelectedColor else navTextColor, modifier = Modifier.size(19.dp))
+                                Spacer(Modifier.height(2.dp))
+                                Text(label, fontSize = 11.sp, color = if (selected) navSelectedColor else navTextColor, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ) { padding ->
+        AnimatedContent(
+            targetState = section,
+            transitionSpec = {
+                val sections = listOf("Чаты", "Контакты", "Профиль", "Настройки")
+                val direction = if (sections.indexOf(targetState) > sections.indexOf(initialState)) 1 else -1
+                val slideSpec = tween<IntOffset>(durationMillis = 260, easing = FastOutSlowInEasing)
+                val fadeSpec = tween<Float>(durationMillis = 180, easing = FastOutSlowInEasing)
+                (slideInHorizontally(animationSpec = slideSpec) { it * direction } + fadeIn(animationSpec = fadeSpec)) togetherWith
+                    (slideOutHorizontally(animationSpec = slideSpec) { -it * direction } + fadeOut(animationSpec = fadeSpec))
+            },
+            label = "main-section-transition"
+        ) { targetSection ->
+            when (targetSection) {
+                "Чаты" -> ChatList(Modifier.padding(padding), chats, pinnedChatIds, onChat, onTogglePinnedChat)
+                "Контакты" -> PhoneContactsScreen(Modifier.padding(padding))
+                "Профиль" -> profileContent(Modifier.padding(padding))
+                else -> settingsContent(Modifier.padding(padding))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    themeMode: AppThemeMode,
+    onThemeMode: (AppThemeMode) -> Unit,
+    serverUrl: String,
+    connectedUser: MattermostUser?,
+    isConnecting: Boolean,
+    connectionStatus: String,
+    onConnect: (String, String, String) -> Unit,
+    onDisconnect: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+    isCheckingUpdate: Boolean,
+    updateStatus: String,
+    onCheckForUpdate: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val settingsPrefs = remember { context.getSharedPreferences("settings_ui", 0) }
+    var expandedCategory by remember { mutableStateOf(settingsPrefs.getString("expanded_category", "") ?: "") }
+    val toggleCategory: (String) -> Unit = { category ->
+        expandedCategory = if (expandedCategory == category) "" else category
+        settingsPrefs.edit().putString("expanded_category", expandedCategory).apply()
+    }
+    var address by remember { mutableStateOf(serverUrl) }
+    var login by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    LaunchedEffect(serverUrl) { address = serverUrl }
+    val options = listOf(
+        AppThemeMode.SYSTEM to ("Как в системе" to "Автоматически подстраиваться под Android"),
+        AppThemeMode.LIGHT to ("Светлая" to "Всегда использовать светлое оформление"),
+        AppThemeMode.DARK to ("Тёмная" to "Всегда использовать тёмное оформление")
+    )
+
+    Column(
+        modifier = modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Настройте приложение под себя", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SettingsAccordion(
+            title = "Оформление",
+            summary = options.firstOrNull { it.first == themeMode }?.second?.first ?: "Как в системе",
+            expanded = expandedCategory == "appearance",
+            onClick = { toggleCategory("appearance") }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                options.forEachIndexed { index, (mode, labels) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onThemeMode(mode) }
+                            .padding(horizontal = 4.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(labels.first, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                            Text(labels.second, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        RadioButton(selected = themeMode == mode, onClick = { onThemeMode(mode) })
+                    }
+                    if (index < options.lastIndex) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    }
+                }
+            }
+        }
+
+        val notificationManager = context.getSystemService(NotificationManager::class.java)
+        val channelEnabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            notificationManager.getNotificationChannel(MESSAGE_NOTIFICATION_CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+        } else true
+        val notificationsEnabled = notificationManager.areNotificationsEnabled() && channelEnabled
+        SettingsAccordion(
+            title = "Уведомления",
+            summary = if (notificationsEnabled) "Разрешены" else "Отключены в Android",
+            expanded = expandedCategory == "notifications",
+            onClick = { toggleCategory("notifications") }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    if (notificationsEnabled) "Уведомления разрешены" else "Уведомления отключены в Android",
+                    fontWeight = FontWeight.Medium,
+                    color = if (notificationsEnabled) MaterialTheme.colorScheme.primary else Color(0xFFB34343)
+                )
+                Text("Новые сообщения проверяются, пока приложение запущено. Для доставки уведомлений разреши их в Android.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        SettingsActionButton("Запросить разрешение", onRequestNotificationPermission, Modifier.weight(1f), primary = false)
+                    }
+                    SettingsActionButton(
+                        "Настройки Android",
+                        {
+                            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                        },
+                        Modifier.weight(1f),
+                        primary = false
+                    )
+                }
+            }
+        }
+
+        SettingsAccordion(
+            title = "Обновления",
+            summary = if (updateStatus.isBlank()) "Проверка через GitHub Releases" else updateStatus,
+            expanded = expandedCategory == "updates",
+            onClick = { toggleCategory("updates") }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Источник: GitHub Releases · ${AppUpdateRepository.owner}/${AppUpdateRepository.name}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Приложение проверяет последний опубликованный релиз и подпись APK.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SettingsActionButton(
+                    if (isCheckingUpdate) "Проверяем…" else "Проверить обновления",
+                    onCheckForUpdate,
+                    enabled = !isCheckingUpdate,
+                    primary = true
+                )
+                if (updateStatus.isNotBlank()) {
+                    Text(updateStatus, fontSize = 12.sp, color = if (updateStatus.contains("заблокировано", true)) Color(0xFFB34343) else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("Android попросит разрешение на установку обновлений из этого источника.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        SettingsAccordion(
+            title = "Подключение",
+            summary = if (connectedUser != null) "Подключено · ${connectedUser.displayName}" else "Вход в Mattermost",
+            expanded = expandedCategory == "connection",
+            onClick = { toggleCategory("connection") }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (connectedUser != null) {
+                    Text("Mattermost подключён", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(serverUrl, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (connectionStatus.isNotBlank()) {
+                        Text(connectionStatus, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+                    SettingsActionButton("Отключить аккаунт", onDisconnect, primary = false)
+                } else {
+                    Text("Подключите рабочий сервер, чтобы загрузить свои чаты", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = address,
+                        onValueChange = { address = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Адрес сервера") },
+                        placeholder = { Text("https://chat.example.com") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+                    )
+                    OutlinedTextField(
+                        value = login,
+                        onValueChange = { login = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Логин или почта") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Пароль Mattermost") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    )
+                    SettingsActionButton(
+                        if (isConnecting) "Подключаемся…" else "Подключить",
+                        {
+                            onConnect(address, login, password)
+                            password = ""
+                        },
+                        enabled = !isConnecting && login.isNotBlank() && password.isNotBlank(),
+                        primary = true
+                    )
+                    if (connectionStatus.isNotBlank()) {
+                        val isError = connectionStatus.contains("ошиб", true) || connectionStatus.contains("не ", true)
+                        Text(connectionStatus, fontSize = 13.sp, color = if (isError) Color(0xFFB34343) else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("Пароль не сохраняется. Адрес использует защищённое HTTPS-соединение.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsAccordion(
+    title: String,
+    summary: String,
+    expanded: Boolean,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = if (expanded) 2.dp else 0.dp
+    ) {
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(summary, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(
+                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (expanded) "Свернуть" else "Развернуть",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            AnimatedVisibility(visible = expanded) {
+                Column {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f))
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        content()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    primary: Boolean
+) {
+    val background = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceVariant
+        primary -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.secondaryContainer
+    }
+    val foreground = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+        primary -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Surface(
+        modifier = modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(14.dp)).clickable(enabled = enabled, onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        color = background
+    ) {
+        Box(Modifier.fillMaxSize().padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+            Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun ChatList(
+    modifier: Modifier = Modifier,
+    chats: List<ChatItem>,
+    pinnedChatIds: Set<String>,
+    onChat: (ChatItem) -> Unit,
+    onTogglePinned: (String) -> Unit
+) {
+    var search by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("Все") }
+    val filtered = chats.withIndex().filter { (_, chat) ->
+        (filter == "Все" || (filter == "Каналы") == chat.isChannel) && chat.name.contains(search, ignoreCase = true)
+    }.sortedWith(
+        compareByDescending<IndexedValue<ChatItem>> { it.value.id in pinnedChatIds }
+            .thenByDescending { it.value.lastActivityAt }
+            .thenBy { it.index }
+    ).map { it.value }
+
+    LazyColumn(modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(10.dp))
+                    BasicTextField(
+                        value = search,
+                        onValueChange = { search = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                        decorationBox = { inner ->
+                            Box {
+                                if (search.isEmpty()) Text("Поиск чатов", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                inner()
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        item {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                listOf("Все", "Личные", "Каналы").forEach { label ->
+                    val active = filter == label
+                    Surface(
+                        modifier = Modifier.clip(CircleShape).clickable { filter = label },
+                        shape = CircleShape,
+                        color = if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+                    ) {
+                        Text(label, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, fontSize = 14.sp)
+                    }
+                }
+            }
+        }
+        itemsIndexed(filtered, key = { _, chat -> chat.id }) { index, chat ->
+            Column {
+                ChatRow(
+                    chat = chat,
+                    pinned = chat.id in pinnedChatIds,
+                    onClick = { onChat(chat) },
+                    onTogglePinned = { onTogglePinned(chat.id) }
+                )
+                if (index < filtered.lastIndex) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 83.dp, end = 18.dp),
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatRow(chat: ChatItem, pinned: Boolean, onClick: () -> Unit, onTogglePinned: () -> Unit) {
+    var menuExpanded by remember(chat.id) { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Avatar(chat.initials, size = 52, color = if (chat.isChannel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer, foreground = if (chat.isChannel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(chat.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (pinned) Text("📌", fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp))
+                if (chat.time.isNotBlank()) Text(chat.time, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(chat.preview, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (chat.unread > 0) {
+                    Spacer(Modifier.width(8.dp))
+                    Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(chat.unread.toString(), color = Color.White) }
+                }
+            }
+        }
+        Box {
+            IconButton(onClick = { menuExpanded = true }) {
+                Icon(Icons.Default.MoreVert, "Действия с чатом", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                DropdownMenuItem(
+                    text = { Text(if (pinned) "Открепить чат" else "Закрепить чат") },
+                    onClick = {
+                        menuExpanded = false
+                        onTogglePinned()
+                    }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ConversationScreen(
+    chat: ChatItem,
+    messages: MutableList<MessageItem>,
+    onBack: () -> Unit,
+    serverUrl: String,
+    sessionToken: String?,
+    currentUserId: String?,
+    onMessageSent: (MessageItem) -> Unit
+) {
+    var draft by remember { mutableStateOf("") }
+    var isLoadingMessages by remember(chat.id) { mutableStateOf(chat.channelId != null && messages.isEmpty()) }
+    var isSending by remember { mutableStateOf(false) }
+    var messageError by remember(chat.id) { mutableStateOf("") }
+    var showEmojiPicker by remember { mutableStateOf(false) }
+    var isRecording by remember { mutableStateOf(false) }
+    var isUploadingVoice by remember { mutableStateOf(false) }
+    var uploadStatus by remember { mutableStateOf("") }
+    var showAttachmentMenu by remember { mutableStateOf(false) }
+    var recordingSeconds by remember { mutableStateOf(0) }
+    var mediaRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var recordingFile by remember { mutableStateOf<File?>(null) }
+    val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val messageListState = rememberLazyListState()
+
+    val startVoiceRecording: () -> Unit = {
+        if (chat.channelId == null || sessionToken == null) {
+            messageError = "Для голосовых сообщений сначала подключитесь к Mattermost"
+        } else {
+            keyboardController?.hide()
+            focusManager.clearFocus()
+            runCatching {
+                val file = File(context.cacheDir, "voice-${System.currentTimeMillis()}.m4a")
+                @Suppress("DEPRECATION")
+                val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else MediaRecorder()
+                recorder.apply {
+                    setAudioSource(MediaRecorder.AudioSource.MIC)
+                    setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                    setAudioEncodingBitRate(96_000)
+                    setAudioSamplingRate(44_100)
+                    setOutputFile(file.absolutePath)
+                    prepare()
+                    start()
+                }
+                recordingFile = file
+                mediaRecorder = recorder
+                recordingSeconds = 0
+                messageError = ""
+                isRecording = true
+            }.onFailure { error -> messageError = error.message ?: "Не удалось начать запись" }
+        }
+    }
+    val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startVoiceRecording() else messageError = "Разрешите доступ к микрофону для записи голосовых сообщений"
+    }
+    val uploadAttachments: (List<Uri>) -> Unit = { selectedUris ->
+        val channelId = chat.channelId
+        val token = sessionToken
+        if (channelId == null || token == null) {
+            messageError = "Для отправки файлов сначала подключитесь к Mattermost"
+        } else if (selectedUris.size > 5) {
+            messageError = "Можно прикрепить не больше 5 файлов к одному сообщению"
+        } else if (selectedUris.isNotEmpty() && !isUploadingVoice) {
+            isUploadingVoice = true
+            uploadStatus = "Отправляем вложения…"
+            messageError = ""
+            networkExecutor.execute {
+                runCatching {
+                    val api = MattermostApi(serverUrl)
+                    val ids = selectedUris.map { uri ->
+                        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0) else null
+                        }?.takeIf { it.isNotBlank() } ?: "attachment"
+                        val mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: throw IllegalStateException("Не удалось прочитать файл: $name")
+                        api.uploadFile(channelId, bytes, name, mimeType, token)
+                    }
+                    api.createPost(channelId, "", token, ids)
+                }.onSuccess { message ->
+                    mainThreadHandler.post {
+                        messages.add(message)
+                        onMessageSent(message)
+                        isUploadingVoice = false
+                        uploadStatus = ""
+                        messageError = ""
+                    }
+                }.onFailure { error ->
+                    mainThreadHandler.post {
+                        isUploadingVoice = false
+                        uploadStatus = ""
+                        messageError = error.message ?: "Не удалось отправить вложение"
+                    }
+                }
+            }
+        }
+    }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        uploadAttachments(uris)
+    }
+    val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        uploadAttachments(uris)
+    }
+    val cancelVoiceRecording: () -> Unit = {
+        runCatching { mediaRecorder?.stop() }
+        mediaRecorder?.release()
+        mediaRecorder = null
+        recordingFile?.delete()
+        recordingFile = null
+        isRecording = false
+        recordingSeconds = 0
+    }
+    val sendVoiceRecording: () -> Unit = {
+        val file = recordingFile
+        val recorder = mediaRecorder
+        mediaRecorder = null
+        isRecording = false
+        if (file != null && recorder != null) {
+            val stopped = runCatching { recorder.stop() }
+            recorder.release()
+            if (stopped.isFailure || file.length() == 0L) {
+                file.delete()
+                recordingFile = null
+                messageError = "Запись слишком короткая — попробуйте ещё раз"
+            } else {
+                val channelId = chat.channelId
+                val token = sessionToken
+                if (channelId != null && token != null) {
+                    isUploadingVoice = true
+                    uploadStatus = "Отправляем голосовое…"
+                    messageError = "Отправляем голосовое сообщение…"
+                    networkExecutor.execute {
+                        runCatching {
+                            val api = MattermostApi(serverUrl)
+                            val fileId = api.uploadAudio(channelId, file.readBytes(), file.name, token)
+                            api.createPost(channelId, "Голосовое сообщение", token, listOf(fileId))
+                        }.onSuccess { message ->
+                            mainThreadHandler.post {
+                                messages.add(message)
+                                onMessageSent(message)
+                                recordingFile = null
+                                isUploadingVoice = false
+                                recordingSeconds = 0
+                                uploadStatus = ""
+                                messageError = ""
+                            }
+                            file.delete()
+                        }.onFailure { error ->
+                            mainThreadHandler.post {
+                                isUploadingVoice = false
+                                uploadStatus = ""
+                                messageError = error.message ?: "Не удалось отправить голосовое сообщение"
+                                recordingFile = null
+                            }
+                            file.delete()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(isRecording) {
+        while (isRecording) {
+            delay(1_000)
+            if (isRecording) recordingSeconds++
+        }
+    }
+
+    LaunchedEffect(chat.id, sessionToken) {
+        val channelId = chat.channelId ?: return@LaunchedEffect
+        val token = sessionToken ?: return@LaunchedEffect
+        val userId = currentUserId ?: return@LaunchedEffect
+        isLoadingMessages = true
+        messageError = ""
+        networkExecutor.execute {
+            runCatching { MattermostApi(serverUrl).posts(channelId, userId, token, trackReadStatus = !chat.isChannel) }
+                .onSuccess { loadedMessages ->
+                    mainThreadHandler.post {
+                        messages.clear()
+                        messages.addAll(loadedMessages)
+                        isLoadingMessages = false
+                    }
+                }
+                .onFailure { error ->
+                    mainThreadHandler.post {
+                        messageError = error.message ?: "Не удалось загрузить сообщения"
+                        isLoadingMessages = false
+                    }
+                }
+        }
+    }
+    LaunchedEffect(chat.id, isLoadingMessages, messages.size) {
+        if (!isLoadingMessages && messages.isNotEmpty()) {
+            // Open and update directly at the newest message; animating from item 0
+            // makes the conversation appear to jump through the entire history.
+            messageListState.scrollToItem(messages.size)
+        }
+    }
+    LaunchedEffect(chat.id, sessionToken, currentUserId) {
+        val channelId = chat.channelId ?: return@LaunchedEffect
+        if (chat.isChannel) return@LaunchedEffect
+        val token = sessionToken ?: return@LaunchedEffect
+        val userId = currentUserId ?: return@LaunchedEffect
+        while (true) {
+            delay(10_000)
+            val lastViewedAt = withContext(Dispatchers.IO) {
+                MattermostApi(serverUrl).otherMembersLastViewedAt(channelId, userId, token)
+            }
+            if (lastViewedAt > 0L) {
+                messages.indices.forEach { index ->
+                    val message = messages[index]
+                    if (message.mine && !message.read && message.createdAt > 0L && message.createdAt <= lastViewedAt) {
+                        messages[index] = message.copy(read = true)
+                    }
+                }
+            }
+        }
+    }
+    if (showAttachmentMenu) {
+        Dialog(
+            onDismissRequest = { showAttachmentMenu = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp),
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shadowElevation = 22.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+            ) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Прикрепить", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Выберите, что отправить", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Surface(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable {
+                            showAttachmentMenu = false
+                            photoPicker.launch("image/*")
+                        },
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.68f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    ) {
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Default.InsertPhoto, null, tint = MaterialTheme.colorScheme.primary)
+                            Column {
+                                Text("Фото", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text("Выбрать изображение", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    Surface(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable {
+                            showAttachmentMenu = false
+                            documentPicker.launch(arrayOf("*/*"))
+                        },
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.68f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    ) {
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Default.AttachFile, null, tint = MaterialTheme.colorScheme.primary)
+                            Column {
+                                Text("Файл", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text("Выбрать документ или другой файл", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    TextButton(onClick = { showAttachmentMenu = false }, modifier = Modifier.align(Alignment.End)) {
+                        Text("Отмена", color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+    }
+    Scaffold(
+        modifier = Modifier.fillMaxSize().imePadding(),
+        containerColor = MaterialTheme.colorScheme.surface,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(chat.initials, size = 38, color = MaterialTheme.colorScheme.secondaryContainer, foreground = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(chat.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Text("в сети", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
+                actions = { IconButton(onClick = {}) { Icon(Icons.Default.MoreVert, "Ещё") } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+            )
+        },
+        bottomBar = {
+            Column {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showEmojiPicker,
+                    enter = androidx.compose.animation.fadeIn(tween(160)) + androidx.compose.animation.expandVertically(animationSpec = tween(180)),
+                    exit = androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.shrinkVertically(animationSpec = tween(160))
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf("😀", "😃", "😂", "😊", "😉", "😍", "🤔", "👍", "🙏", "🎉", "❤️", "🔥").forEach { emoji ->
+                            Text(
+                                emoji,
+                                Modifier.clip(CircleShape).clickable { draft += emoji }.padding(horizontal = 7.dp, vertical = 6.dp),
+                                fontSize = 23.sp
+                            )
+                        }
+                    }
+                }
+                Row(
+                Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(
+                        WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface
+                ) {
+                    Row(
+                        modifier = Modifier.height(48.dp).padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { showEmojiPicker = !showEmojiPicker }, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Default.InsertEmoticon, "Эмодзи", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                        }
+                        if (isRecording) {
+                            Text("Запись · ${recordingSeconds} с", Modifier.weight(1f).padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                        } else if (isUploadingVoice) {
+                            Text(uploadStatus.ifBlank { "Отправляем…" }, Modifier.weight(1f).padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                        } else {
+                            BasicTextField(
+                                value = draft,
+                                onValueChange = { draft = it },
+                                modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 12.dp),
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                                decorationBox = { inner ->
+                                    Box {
+                                        if (draft.isEmpty()) Text("Сообщение", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                                        inner()
+                                    }
+                                }
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                if (isRecording) cancelVoiceRecording()
+                                else showAttachmentMenu = true
+                            },
+                            enabled = !isUploadingVoice,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                if (isRecording) Icons.Default.Close else Icons.Default.AttachFile,
+                                if (isRecording) "Отменить запись" else "Прикрепить файл",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    modifier = Modifier.size(44.dp).clip(CircleShape).clickable {
+                        if (isUploadingVoice) {
+                            // Wait for the upload to finish before accepting another voice recording.
+                        } else if (isRecording) {
+                            sendVoiceRecording()
+                        } else if (draft.isBlank()) {
+                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                startVoiceRecording()
+                            } else {
+                                microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        } else {
+                            val textToSend = draft.trim()
+                            val channelId = chat.channelId
+                            val token = sessionToken
+                            if (channelId != null && token != null) {
+                                if (!isSending) {
+                                    isSending = true
+                                    messageError = ""
+                                    networkExecutor.execute {
+                                        runCatching { MattermostApi(serverUrl).createPost(channelId, textToSend, token) }
+                                            .onSuccess { message ->
+                                                mainThreadHandler.post {
+                                                    messages.add(message)
+                                                    onMessageSent(message)
+                                                    draft = ""
+                                                    isSending = false
+                                                    keyboardController?.hide()
+                                                    focusManager.clearFocus()
+                                                }
+                                            }
+                                            .onFailure { error ->
+                                                mainThreadHandler.post {
+                                                    messageError = error.message ?: "Не удалось отправить сообщение"
+                                                    isSending = false
+                                                }
+                                            }
+                                    }
+                                }
+                            } else {
+                                messages.add(MessageItem(textToSend, "сейчас", true))
+                                draft = ""
+                                keyboardController?.hide()
+                                focusManager.clearFocus()
+                            }
+                        }
+                    },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (isRecording) {
+                            Icon(Icons.Default.StopCircle, "Остановить и отправить запись", tint = Color.White)
+                        } else if (draft.isBlank()) {
+                            Icon(Icons.Default.Mic, "Записать голосовое сообщение", tint = Color.White)
+                        } else {
+                            Icon(Icons.AutoMirrored.Filled.Send, "Отправить", tint = Color.White)
+                        }
+                    }
+                }
+                }
+            }
+        }
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.background)) {
+        if (isLoadingMessages) {
+            Text("Загружаем сообщения…", Modifier.padding(horizontal = 18.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        }
+        if (messageError.isNotBlank()) {
+            Text(messageError, Modifier.padding(horizontal = 18.dp, vertical = 8.dp), color = Color(0xFFB34343), fontSize = 13.sp)
+        }
+        if (!isLoadingMessages) {
+        LazyColumn(
+        Modifier.weight(1f),
+            state = messageListState,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            item {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) { Text("Сегодня", Modifier.padding(horizontal = 13.dp, vertical = 6.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
+                }
+            }
+            items(messages) { message ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.mine) Arrangement.End else Arrangement.Start) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (message.mine) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+                        shadowElevation = 1.dp
+                    ) {
+                        Column(Modifier.widthIn(max = 340.dp).padding(horizontal = 10.dp, vertical = 6.dp)) {
+                            val textOnly = message.audioFileId == null && message.attachments.isEmpty()
+                            if (textOnly) {
+                                Text(
+                                    buildAnnotatedString {
+                                        append(message.text)
+                                        append("  ")
+                                        withStyle(SpanStyle(fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                                            append(message.time)
+                                        }
+                                        if (message.mine) {
+                                            append(" ")
+                                            withStyle(SpanStyle(
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (message.read) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )) {
+                                                append(if (message.read) "✓✓" else "✓")
+                                            }
+                                        }
+                                    },
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 16.sp,
+                                    lineHeight = 21.sp
+                                )
+                            } else {
+                                if (message.audioFileId != null && sessionToken != null) {
+                                    AudioMessageBubble(
+                                        message.audioFileId,
+                                        serverUrl,
+                                        sessionToken,
+                                        message.time,
+                                        message.mine,
+                                        message.read
+                                    )
+                                } else {
+                                    if (message.text.isNotBlank()) {
+                                        Text(message.text, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, lineHeight = 21.sp)
+                                    }
+                                    message.attachments.forEach { attachment ->
+                                        AttachmentMessageBubble(attachment, serverUrl, sessionToken ?: return@forEach)
+                                    }
+                                    Spacer(Modifier.height(2.dp))
+                                    Row(
+                                        modifier = Modifier.align(Alignment.End),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(message.time, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (message.mine) {
+                                            Text(
+                                                if (message.read) "✓✓" else "✓",
+                                                fontSize = 11.sp,
+                                                letterSpacing = (-2).sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (message.read) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+    }
+}
+}
+
+@Composable
+private fun AttachmentMessageBubble(attachment: MessageAttachment, serverUrl: String, token: String) {
+    val context = LocalContext.current
+    var preview by remember(attachment.id) { mutableStateOf<ImageBitmap?>(null) }
+    var isOpening by remember(attachment.id) { mutableStateOf(false) }
+    var error by remember(attachment.id) { mutableStateOf("") }
+    val isImage = attachment.mimeType.startsWith("image/")
+
+    if (isImage) {
+        LaunchedEffect(attachment.id) {
+            preview = withContext(Dispatchers.IO) {
+                runCatching { decodeAvatar(MattermostApi(serverUrl).downloadFile(attachment.id, token)) }.getOrNull()
+            }
+        }
+        Column {
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                Box(
+                    Modifier.size(width = 230.dp, height = 180.dp).clip(RoundedCornerShape(12.dp)).clickable {
+                        if (!isOpening) {
+                            isOpening = true
+                            openMattermostAttachment(context, serverUrl, token, attachment) { message ->
+                                isOpening = false
+                                error = message.orEmpty()
+                            }
+                        }
+                    },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (preview != null) {
+                        Image(preview!!, contentDescription = attachment.name, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    } else {
+                        CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.dp)
+                    }
+                }
+            }
+            Text(attachment.name, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (error.isNotBlank()) Text(error, fontSize = 11.sp, color = Color(0xFFB34343))
+        }
+    } else {
+        Surface(
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable {
+                if (!isOpening) {
+                    isOpening = true
+                    error = ""
+                    openMattermostAttachment(context, serverUrl, token, attachment) { message ->
+                        isOpening = false
+                        error = message.orEmpty()
+                    }
+                }
+            },
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant
+        ) {
+            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Icon(Icons.Default.InsertDriveFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f)) {
+                    Text(attachment.name, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(formatAttachmentSize(attachment.size), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (isOpening) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                else Icon(Icons.Default.Download, contentDescription = "Скачать и открыть", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (error.isNotBlank()) Text(error, fontSize = 11.sp, color = Color(0xFFB34343))
+    }
+}
+
+private fun formatAttachmentSize(bytes: Long): String = when {
+    bytes <= 0L -> "Файл"
+    bytes < 1024L -> "$bytes Б"
+    bytes < 1024L * 1024L -> "${bytes / 1024L} КБ"
+    else -> String.format(Locale.getDefault(), "%.1f МБ", bytes / (1024.0 * 1024.0))
+}
+
+private fun openMattermostAttachment(
+    context: android.content.Context,
+    serverUrl: String,
+    token: String,
+    attachment: MessageAttachment,
+    onFinished: (String?) -> Unit
+) {
+    networkExecutor.execute {
+        runCatching {
+            val bytes = MattermostApi(serverUrl).downloadFile(attachment.id, token)
+            val directory = File(context.cacheDir, "shared-attachments").apply { mkdirs() }
+            val safeName = attachment.name.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "attachment" }
+            val file = File(directory, "${attachment.id}_$safeName").apply { writeBytes(bytes) }
+            FileProvider.getUriForFile(context, "${context.packageName}.files", file) to file
+        }.onSuccess { (uri, _) ->
+            mainThreadHandler.post {
+                runCatching {
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, attachment.mimeType.ifBlank { "*/*" })
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(intent, attachment.name))
+                    onFinished(null)
+                }.onFailure { error -> onFinished(error.message ?: "Не удалось открыть файл") }
+            }
+        }.onFailure { error ->
+            mainThreadHandler.post { onFinished(error.message ?: "Не удалось скачать файл") }
+        }
+    }
+}
+
+@Composable
+private fun AudioMessageBubble(fileId: String, serverUrl: String, token: String, time: String, mine: Boolean, read: Boolean) {
+    val context = LocalContext.current
+    var player by remember(fileId) { mutableStateOf<MediaPlayer?>(null) }
+    var playbackFile by remember(fileId) { mutableStateOf<File?>(null) }
+    var isPlaying by remember(fileId) { mutableStateOf(false) }
+    var isLoading by remember(fileId) { mutableStateOf(false) }
+    var error by remember(fileId) { mutableStateOf("") }
+
+    DisposableEffect(fileId) {
+        onDispose {
+            player?.release()
+            player = null
+            playbackFile?.delete()
+            playbackFile = null
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Box(
+                Modifier.size(30.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                    .clickable(enabled = !isLoading) {
+                error = ""
+                val current = player
+                if (current != null) {
+                    if (isPlaying) {
+                        current.pause()
+                        isPlaying = false
+                    } else {
+                        current.start()
+                        isPlaying = true
+                    }
+                } else if (!isLoading) {
+                    isLoading = true
+                    networkExecutor.execute {
+                        runCatching {
+                            val bytes = MattermostApi(serverUrl).downloadFile(fileId, token)
+                            File(context.cacheDir, "voice-$fileId.m4a").apply { writeBytes(bytes) }
+                        }.onSuccess { file ->
+                            mainThreadHandler.post {
+                                runCatching {
+                                    playbackFile = file
+                                    val newPlayer = MediaPlayer().apply {
+                                        setDataSource(file.absolutePath)
+                                        setOnCompletionListener { completed ->
+                                            completed.release()
+                                            player = null
+                                            isPlaying = false
+                                            playbackFile?.delete()
+                                            playbackFile = null
+                                        }
+                                        prepare()
+                                        start()
+                                    }
+                                    player = newPlayer
+                                    isPlaying = true
+                                    isLoading = false
+                                }.onFailure { playbackError ->
+                                    file.delete()
+                                    playbackFile = null
+                                    isLoading = false
+                                    error = playbackError.message ?: "Не удалось воспроизвести аудио"
+                                }
+                            }
+                        }.onFailure { downloadError ->
+                            mainThreadHandler.post {
+                                isLoading = false
+                                error = downloadError.message ?: "Не удалось загрузить голосовое сообщение"
+                            }
+                        }
+                    }
+                }
+            }
+            ) {
+                Icon(
+                    if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = if (isPlaying) "Пауза" else "Воспроизвести",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(19.dp).align(Alignment.Center)
+                )
+            }
+            Text(if (isLoading) "Загрузка…" else "Голосовое", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+            Text(time, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (mine) {
+                Text(
+                    if (read) "✓✓" else "✓",
+                    fontSize = 11.sp,
+                    letterSpacing = (-2).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (read) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (error.isNotBlank()) Text(error, fontSize = 10.sp, color = Color(0xFFB34343), maxLines = 2)
+    }
+}
+
+@Composable
+private fun PhoneContactsScreen(modifier: Modifier) {
+    val context = LocalContext.current
+    var hasPermission by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED)
+    }
+    var search by remember { mutableStateOf("") }
+    val contacts = remember { mutableStateListOf<PhoneContact>() }
+    var loadError by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(false) }
+    val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasPermission = granted
+    }
+
+    LaunchedEffect(hasPermission) {
+        if (!hasPermission) return@LaunchedEffect
+        loadError = ""
+        isLoading = true
+        networkExecutor.execute {
+            runCatching {
+                val projection = arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                )
+                context.contentResolver.query(
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    projection,
+                    null,
+                    null,
+                    "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} COLLATE NOCASE ASC"
+                )?.use { cursor ->
+                    val nameColumn = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                    val numberColumn = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                    buildList {
+                        while (cursor.moveToNext()) {
+                            val name = cursor.getString(nameColumn).orEmpty().trim()
+                            val number = cursor.getString(numberColumn).orEmpty().trim()
+                            if (name.isNotBlank() && number.isNotBlank()) add(PhoneContact(name, number))
+                        }
+                    }.distinctBy { it.number }
+                }.orEmpty()
+            }.onSuccess { loaded ->
+                mainThreadHandler.post {
+                    contacts.clear()
+                    contacts.addAll(loaded)
+                    isLoading = false
+                }
+            }.onFailure { error ->
+                mainThreadHandler.post {
+                    loadError = error.message ?: "Не удалось прочитать контакты"
+                    isLoading = false
+                }
+            }
+        }
+    }
+
+    val filtered = contacts.filter { it.name.contains(search, true) || it.number.contains(search, true) }
+    Column(modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        if (!hasPermission) {
+            Text("Разрешите доступ, чтобы показать контакты из телефонной книги.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(12.dp))
+            Surface(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable {
+                    permissionRequest.launch(Manifest.permission.READ_CONTACTS)
+                },
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Text("Разрешить доступ к контактам", Modifier.padding(14.dp), color = MaterialTheme.colorScheme.onSurface)
+            }
+        } else {
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Поиск контактов") }
+            )
+            if (loadError.isNotBlank()) Text(loadError, Modifier.padding(vertical = 10.dp), color = Color(0xFFB34343))
+            if (isLoading) Text("Загружаем контакты…", Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else if (loadError.isBlank() && filtered.isEmpty()) {
+                val emptyText = if (contacts.isEmpty()) "В телефонной книге нет контактов с номером телефона" else "Ничего не найдено"
+                Text(emptyText, Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
+                items(filtered, key = { it.number }) { contact ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(contact.name.take(1).uppercase(), 46, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(contact.name, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                            Text(contact.number, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileScreen(
+    connectedUser: MattermostUser?,
+    avatar: ImageBitmap?,
+    isSaving: Boolean,
+    status: String,
+    onSaveProfile: (String, String) -> Unit,
+    onUploadAvatar: (Uri) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var firstName by remember(connectedUser?.id) { mutableStateOf(connectedUser?.firstName.orEmpty()) }
+    var lastName by remember(connectedUser?.id) { mutableStateOf(connectedUser?.lastName.orEmpty()) }
+    LaunchedEffect(connectedUser?.firstName, connectedUser?.lastName) {
+        firstName = connectedUser?.firstName.orEmpty()
+        lastName = connectedUser?.lastName.orEmpty()
+    }
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) onUploadAvatar(uri)
+    }
+
+    Column(
+        modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        if (connectedUser != null) {
+            ProfileAvatar(connectedUser.displayName.take(2).uppercase(), avatar, 88)
+            Spacer(Modifier.height(8.dp))
+            Surface(
+                Modifier.clip(CircleShape).clickable(enabled = !isSaving) { avatarPicker.launch("image/*") },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Text("Изменить фото", Modifier.padding(horizontal = 14.dp, vertical = 7.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(connectedUser.displayName, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+            Text("@${connectedUser.username}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(22.dp))
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Личные данные", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    OutlinedTextField(
+                        value = firstName,
+                        onValueChange = { firstName = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Имя") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = lastName,
+                        onValueChange = { lastName = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Фамилия") },
+                        singleLine = true
+                    )
+                    Surface(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(
+                            enabled = !isSaving && (firstName != connectedUser.firstName || lastName != connectedUser.lastName)
+                        ) { onSaveProfile(firstName, lastName) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isSaving || (firstName == connectedUser.firstName && lastName == connectedUser.lastName)) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primary
+                    ) {
+                        Text(
+                            if (isSaving) "Сохраняем…" else "Сохранить изменения",
+                            Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+                            color = if (isSaving || (firstName == connectedUser.firstName && lastName == connectedUser.lastName)) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+            if (status.isNotBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Text(status, fontSize = 13.sp, color = if (status.contains("не ", true) || status.contains("ошиб", true)) Color(0xFFB34343) else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            Avatar("MM", size = 82, color = MaterialTheme.colorScheme.secondaryContainer, foreground = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(16.dp))
+            Text("Профиль Mattermost появится после подключения сервера в разделе «Настройки».", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun ProfileAvatar(initials: String, image: ImageBitmap?, size: Int) {
+    if (image == null) {
+        Avatar(initials, size, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.primary)
+    } else {
+        Surface(shape = CircleShape, modifier = Modifier.size(size.dp)) {
+            Image(image, contentDescription = "Аватар профиля", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+        }
+    }
+}
+
+@Composable
+private fun Avatar(initials: String, size: Int, color: Color, foreground: Color) {
+    Surface(shape = CircleShape, color = color, modifier = Modifier.size(size.dp)) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(initials, color = foreground, fontWeight = FontWeight.SemiBold, fontSize = (size / 3.2f).sp)
+        }
+    }
+}
