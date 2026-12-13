@@ -28,7 +28,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -51,7 +50,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -67,6 +66,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -195,6 +197,18 @@ internal data class MessageItem(
 private val networkExecutor = Executors.newSingleThreadExecutor()
 private val mainThreadHandler = Handler(Looper.getMainLooper())
 private const val MESSAGE_NOTIFICATION_CHANNEL = "mattermost_messages"
+private const val DEFAULT_MATTERMOST_URL = "https://chat.bolivar.ru:8443"
+private val chatEmojis = listOf(
+    "😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "🥲", "😊", "😇", "🙂", "🙃", "😉", "😌", "😍",
+    "🥰", "😘", "😗", "😙", "😚", "😋", "😛", "😜", "🤪", "😝", "🤑", "🤗", "🤭", "🫢", "🫣", "🤫",
+    "🤔", "🫡", "🤐", "🤨", "😐", "😑", "😶", "🫥", "😏", "😒", "🙄", "😬", "😮‍💨", "🤥", "😴", "🥱",
+    "😭", "😢", "🥺", "😤", "😠", "😡", "🤯", "😳", "🥵", "🥶", "😱", "😨", "🤩", "🥳", "😎", "🤓",
+    "👋", "🤚", "🖐️", "✋", "🖖", "👌", "🤌", "🤏", "✌️", "🤞", "🫰", "🤟", "🤘", "🤙", "👈", "👉",
+    "👆", "👇", "☝️", "🫵", "👍", "👎", "✊", "👊", "🤛", "🤜", "👏", "🙌", "👐", "🤲", "🙏", "💪",
+    "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "🤎", "🩷", "🩵", "🩶", "💔", "❤️‍🔥", "❤️‍🩹", "💕",
+    "💞", "💓", "💗", "💖", "💘", "💝", "💟", "❣️", "🔥", "✨", "⭐", "🌟", "🎉", "🎊", "🎈", "🎁",
+    "✅", "❌", "⚠️", "💯", "💬", "💡", "☕", "🍕", "🍔", "🍟", "🍰", "🍫", "⚽", "🏆", "🚗", "✈️"
+)
 
 private fun postNewMessageNotification(context: android.content.Context, channelId: String, title: String, newCount: Int, preview: String? = null) {
     if (Build.VERSION.SDK_INT >= 33 &&
@@ -248,13 +262,6 @@ private fun signingCertificateDigests(info: android.content.pm.PackageInfo): Set
         MessageDigest.getInstance("SHA-256").digest(signature.toByteArray()).joinToString("") { byte -> "%02x".format(byte) }
     }.toSet()
 }
-
-private val sampleChats = listOf(
-    ChatItem("alex", "Александр Краснов", "Привет! Проверим новый клиент", "22:20", 1, "АК"),
-    ChatItem("it", "Команда IT", "Сервер доступен", "21:56", 3, "IT", true),
-    ChatItem("announcements", "Общие объявления", "Плановое обслуживание в пятницу", "21:30", 0, "ОБ", true),
-    ChatItem("support", "Поддержка", "Заявка принята", "Вчера", 1, "П")
-)
 
 class MainActivity : ComponentActivity() {
     private val requestedChatChannelId = mutableStateOf<String?>(null)
@@ -347,7 +354,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
         appearancePrefs.edit().putString("theme_mode", mode.name).apply()
     }
     val sessionStore = remember { MattermostSessionStore(context) }
-    var serverUrl by remember { mutableStateOf(sessionStore.serverUrl) }
+    var serverUrl by remember { mutableStateOf(sessionStore.serverUrl.ifBlank { DEFAULT_MATTERMOST_URL }) }
     var sessionToken by remember { mutableStateOf(sessionStore.readToken()) }
     var currentUser by remember { mutableStateOf<MattermostUser?>(null) }
     var profileAvatar by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -707,7 +714,6 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
             networkExecutor.execute { runCatching { MattermostApi(serverUrl).markChannelViewed(userId, channelId, token) } }
         }
     }
-
     LaunchedEffect(requestedChatChannelId, serverChats.size) {
         val channelId = requestedChatChannelId ?: return@LaunchedEffect
         val chat = serverChats.firstOrNull { it.channelId == channelId } ?: return@LaunchedEffect
@@ -751,12 +757,19 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                     Text("Подключаемся к Mattermost…", color = appColorScheme.onSurfaceVariant, fontSize = 14.sp)
                 }
             }
+          } else if (currentUser == null) {
+            ConnectionOnboardingScreen(
+                serverUrl = serverUrl,
+                isConnecting = isConnecting,
+                connectionStatus = connectionStatus,
+                onConnect = connectToMattermost
+            )
           } else {
             MainSection(
                 section = selectedSection,
                 onSection = { selectedSection = it },
                 onChat = openChat,
-                chats = if (currentUser != null) serverChats else sampleChats,
+                chats = serverChats,
                 pinnedChatIds = pinnedChatIds,
                 onTogglePinnedChat = togglePinnedChat,
                 isDarkTheme = darkTheme,
@@ -800,7 +813,12 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                     pendingUpdateUri = null
                 },
                 title = { Text("Доступно обновление") },
-                text = { Text("${pendingUpdateTitle}. Файл прошёл проверку приложения и цифровой подписи. Установить сейчас?") },
+                text = {
+                    Text(
+                        "$pendingUpdateTitle. APK загружен из GitHub Releases. Приложение проверило его подпись и целостность. " +
+                            "Для завершения Android откроет системное окно и попросит подтвердить установку. Продолжить?"
+                    )
+                },
                 confirmButton = {
                     TextButton(onClick = {
                         pendingUpdateUri?.let(installUpdate)
@@ -903,17 +921,12 @@ private fun MainSection(
                         )
                         items.forEach { (label, icon, _) ->
                             val selected = section == label
-                            val selectionColor by animateColorAsState(
-                                targetValue = if (selected) navSelectionBackground else Color.Transparent,
-                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                                label = "bottom-nav-selection"
-                            )
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(52.dp)
                                     .clip(RoundedCornerShape(26.dp))
-                                    .background(selectionColor)
+                                    .background(if (selected) navSelectionBackground else Color.Transparent)
                                     .clickable { onSection(label) },
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
@@ -933,10 +946,10 @@ private fun MainSection(
             transitionSpec = {
                 val sections = listOf("Чаты", "Контакты", "Профиль", "Настройки")
                 val direction = if (sections.indexOf(targetState) > sections.indexOf(initialState)) 1 else -1
-                val slideSpec = tween<IntOffset>(durationMillis = 260, easing = FastOutSlowInEasing)
-                val fadeSpec = tween<Float>(durationMillis = 180, easing = FastOutSlowInEasing)
-                (slideInHorizontally(animationSpec = slideSpec) { it * direction } + fadeIn(animationSpec = fadeSpec)) togetherWith
-                    (slideOutHorizontally(animationSpec = slideSpec) { -it * direction } + fadeOut(animationSpec = fadeSpec))
+                val slideSpec = tween<IntOffset>(durationMillis = 240, easing = FastOutSlowInEasing)
+                val fadeSpec = tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing)
+                (slideInHorizontally(animationSpec = slideSpec) { it / 10 * direction } + fadeIn(animationSpec = fadeSpec)) togetherWith
+                    (slideOutHorizontally(animationSpec = slideSpec) { -it / 10 * direction } + fadeOut(animationSpec = fadeSpec))
             },
             label = "main-section-transition"
         ) { targetSection ->
@@ -1058,7 +1071,12 @@ private fun SettingsScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Источник: GitHub Releases · ${AppUpdateRepository.owner}/${AppUpdateRepository.name}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Приложение проверяет последний опубликованный релиз и подпись APK.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "Приложение проверяет GitHub Releases, скачивает APK и сверяет его подпись. " +
+                        "Установку нужно подтвердить в системном окне Android.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 SettingsActionButton(
                     if (isCheckingUpdate) "Проверяем…" else "Проверить обновления",
                     onCheckForUpdate,
@@ -1068,7 +1086,11 @@ private fun SettingsScreen(
                 if (updateStatus.isNotBlank()) {
                     Text(updateStatus, fontSize = 12.sp, color = if (updateStatus.contains("заблокировано", true)) Color(0xFFB34343) else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text("Android попросит разрешение на установку обновлений из этого источника.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "При первом обновлении Android может попросить разрешить установку из приложения. Это системная защита; разрешение задаётся один раз.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -1201,6 +1223,98 @@ private fun SettingsActionButton(
     ) {
         Box(Modifier.fillMaxSize().padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
             Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun ConnectionOnboardingScreen(
+    serverUrl: String,
+    isConnecting: Boolean,
+    connectionStatus: String,
+    onConnect: (String, String, String) -> Unit
+) {
+    var address by remember { mutableStateOf(serverUrl) }
+    var login by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    LaunchedEffect(serverUrl) { address = serverUrl }
+
+    Column(
+        modifier = Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            modifier = Modifier.size(68.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.ChatBubbleOutline, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("ГК Боливар", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.height(6.dp))
+        Text("Подключитесь к рабочему Mattermost", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(26.dp))
+        Surface(
+            modifier = Modifier.fillMaxWidth().widthIn(max = 480.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 2.dp
+        ) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Адрес сервера") },
+                    placeholder = { Text("https://chat.example.com") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+                )
+                OutlinedTextField(
+                    value = login,
+                    onValueChange = { login = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Логин или почта") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Пароль Mattermost") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                )
+                if (connectionStatus.isNotBlank()) {
+                    val isError = connectionStatus.contains("ошиб", true) || connectionStatus.contains("не ", true)
+                    Text(
+                        connectionStatus,
+                        fontSize = 13.sp,
+                        color = if (isError) Color(0xFFB34343) else MaterialTheme.colorScheme.primary
+                    )
+                }
+                SettingsActionButton(
+                    if (isConnecting) "Подключаемся…" else "Подключиться",
+                    {
+                        onConnect(address, login, password)
+                        password = ""
+                    },
+                    enabled = !isConnecting && address.isNotBlank() && login.isNotBlank() && password.isNotBlank(),
+                    primary = true
+                )
+                Text(
+                    "Пароль нужен только для входа. Приложение сохраняет защищённый токен сеанса.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -1630,16 +1744,19 @@ private fun ConversationScreen(
                     enter = androidx.compose.animation.fadeIn(tween(160)) + androidx.compose.animation.expandVertically(animationSpec = tween(180)),
                     exit = androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.shrinkVertically(animationSpec = tween(160))
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(8),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 232.dp).padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        listOf("😀", "😃", "😂", "😊", "😉", "😍", "🤔", "👍", "🙏", "🎉", "❤️", "🔥").forEach { emoji ->
-                            Text(
-                                emoji,
-                                Modifier.clip(CircleShape).clickable { draft += emoji }.padding(horizontal = 7.dp, vertical = 6.dp),
-                                fontSize = 23.sp
-                            )
+                        items(chatEmojis, key = { it }) { emoji ->
+                            Box(
+                                Modifier.fillMaxWidth().clip(CircleShape).clickable { draft += emoji }.padding(vertical = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(emoji, fontSize = 23.sp)
+                            }
                         }
                     }
                 }
