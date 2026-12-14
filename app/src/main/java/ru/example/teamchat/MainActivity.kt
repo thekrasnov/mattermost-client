@@ -37,10 +37,12 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -237,8 +239,18 @@ internal data class MessageItem(
     val read: Boolean = false,
     val audioFileId: String? = null,
     val attachments: List<MessageAttachment> = emptyList(),
-    val createdAt: Long = 0L
-)
+    val createdAt: Long = 0L,
+    val postId: String = "",
+    val rootId: String = "",
+    val replyId: String = "",
+    val edited: Boolean = false,
+    val reactions: Map<String, Set<String>> = emptyMap()
+) {
+    fun summary() = text.ifBlank { attachments.firstOrNull()?.name ?: "Вложение" }
+}
+
+private val quickEmoji = linkedMapOf("+1" to "👍", "heart" to "❤️", "joy" to "😂", "fire" to "🔥", "clap" to "👏", "eyes" to "👀")
+
 
 private val networkExecutor = Executors.newSingleThreadExecutor()
 private val updateExecutor = Executors.newSingleThreadExecutor()
@@ -801,6 +813,17 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                 serverUrl = serverUrl,
                 sessionToken = sessionToken,
                 currentUserId = currentUser?.id,
+                targets = serverChats,
+                onForwarded = { target, sent ->
+                    conversations[target.id]?.add(sent)
+                    updateChatPreview(target.id, sent)
+                },
+                onLastChanged = { last ->
+                    val idx = serverChats.indexOfFirst { it.id == chat.id }
+                    if(idx >= 0) serverChats[idx] = serverChats[idx].copy(
+                        preview = last?.let { (if(it.mine) "Вы: " else "") + it.summary() } ?: "Нет сообщений",
+                        time = last?.time.orEmpty(), lastActivityAt = last?.createdAt ?: 0L)
+                },
                 onMessageSent = { updateChatPreview(chat.id, it) }
             )
           } else if (sessionToken != null && currentUser == null) {
@@ -1452,7 +1475,7 @@ private fun ChatRow(chat: ChatItem, pinned: Boolean, onClick: () -> Unit, onTogg
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationScreen(
     chat: ChatItem,
@@ -1461,6 +1484,9 @@ private fun ConversationScreen(
     serverUrl: String,
     sessionToken: String?,
     currentUserId: String?,
+    targets: List<ChatItem>,
+    onForwarded: (ChatItem, MessageItem) -> Unit,
+    onLastChanged: (MessageItem?) -> Unit,
     onMessageSent: (MessageItem) -> Unit
 ) {
     var draft by remember { mutableStateOf("") }
@@ -1479,6 +1505,137 @@ private fun ConversationScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val messageListState = rememberLazyListState()
+
+    var reply by remember(chat.id) { mutableStateOf<MessageItem?>(null) }
+    var selected by remember(chat.id) { mutableStateOf<MessageItem?>(null) }
+    var mode by remember(chat.id) { mutableStateOf("menu") }
+    var busy by remember(chat.id) { mutableStateOf(false) }
+    val threshold = with(LocalDensity.current) { 54.dp.toPx() }
+    fun choose(item: MessageItem) {
+        if(item.postId.isNotBlank() && !busy) {
+            mode = "menu"
+            selected = item
+        }
+    }
+    fun runAction(work: (MattermostApi,String) -> (() -> Unit)) {
+        val token = sessionToken ?: return
+        if(busy) return
+        busy = true
+        selected = null
+        messageError = ""
+        networkExecutor.execute {
+            val result = runCatching { work(MattermostApi(serverUrl),token) }
+            mainThreadHandler.post {
+                busy = false
+                result.onSuccess { it() }.onFailure { messageError = it.message ?: "Не удалось выполнить действие" }
+            }
+        }
+    }
+    fun modify(item: MessageItem, change: (MessageItem) -> MessageItem?) {
+        val index = messages.indexOfFirst { it.postId == item.postId }
+        if(index < 0) return
+        val last = index == messages.lastIndex
+        val updated = change(messages[index])
+        if(updated == null) messages.removeAt(index) else messages[index] = updated
+        if(reply?.postId == item.postId) reply = updated
+        if(last && (updated == null || updated.text != item.text)) onLastChanged(messages.lastOrNull())
+    }
+    fun react(item: MessageItem, emoji: String) {
+        val user = currentUserId ?: return
+        val remove = user in item.reactions[emoji].orEmpty()
+        runAction { api, token ->
+            api.react(item.postId,user,emoji,remove,token)
+            return@runAction {
+                modify(item) { old ->
+                    val all = old.reactions.toMutableMap()
+                    val group = all[emoji].orEmpty()
+                    val next = if(remove) group-user else group+user
+                    if(next.isEmpty()) all.remove(emoji) else all[emoji]=next
+                    old.copy(reactions=all)
+                }
+            }
+        }
+    }
+    selected?.let { item ->
+        var value by remember(item.postId) { mutableStateOf(item.text) }
+        var query by remember(item.postId) { mutableStateOf("") }
+        var destination by remember(item.postId) { mutableStateOf<ChatItem?>(null) }
+        val close: () -> Unit = { selected = null }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text(when(mode) {
+                "edit" -> "Изменить сообщение"
+                "delete" -> "Удалить сообщение?"
+                "forward" -> "Переслать в чат"
+                else -> "Сообщение"
+            }) },
+            text = {
+                Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    if(mode!="edit") Text(item.summary(),maxLines=3,overflow=TextOverflow.Ellipsis)
+                    when(mode) {
+                        "menu" -> {
+                            Row(Modifier.fillMaxWidth()) {
+                                quickEmoji.forEach { (name,symbol) ->
+                                    val mine = currentUserId != null && item.reactions[name]?.contains(currentUserId)==true
+                                    Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).background(if(mine) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent).clickable { react(item,name) },contentAlignment=Alignment.Center) {
+                                        Text(symbol,fontSize=20.sp)
+                                    }
+                                }
+                            }
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                TextButton(onClick={reply=item; close()}) { Text("Ответить") }
+                                TextButton(onClick={mode="forward"}) { Text("Переслать") }
+                                if(item.mine) {
+                                    if(item.text.isNotBlank() && item.audioFileId==null)
+                                        TextButton(onClick={mode="edit"}) { Text("Изменить") }
+                                    TextButton(onClick={mode="delete"}) { Text("Удалить",color=MaterialTheme.colorScheme.error) }
+                                }
+                            }
+                        }
+                        "edit" -> OutlinedTextField(value,{value=it},maxLines=6)
+                        "delete" -> Text("Сообщение будет удалено для всех участников.")
+                        "forward" -> {
+                            val target = destination
+                            if(target==null) {
+                                OutlinedTextField(query,{query=it},singleLine=true,placeholder={Text("Поиск чатов")})
+                                LazyColumn(Modifier.height(210.dp)) {
+                                    items(targets.filter { it.channelId!=null && it.id!=chat.id && it.name.contains(query,true) }) { choice ->
+                                        Text(choice.name,Modifier.fillMaxWidth().clickable { destination=choice }.padding(vertical=14.dp))
+                                    }
+                                }
+                            } else Text("Получатель — "+target.name,fontWeight=FontWeight.Bold)
+                        }
+                    }
+                }
+            },
+            dismissButton = { TextButton(onClick=close) { Text("Отмена") } },
+            confirmButton = {
+                when(mode) {
+                    "delete" -> TextButton(onClick={ runAction { api,token ->
+                        api.deleteMessage(item.postId,token)
+                        return@runAction { modify(item) { null } }
+                    } }) { Text("Удалить",color=MaterialTheme.colorScheme.error) }
+                    "edit" -> TextButton(enabled=value.isNotBlank() && value.trim()!=item.text,onClick={
+                        val text=value.trim()
+                        runAction { api,token ->
+                            val saved=api.editMessage(item.postId,text,token)
+                            return@runAction { modify(item) { it.copy(text=saved,edited=true) } }
+                        }
+                    }) { Text("Сохранить") }
+                    "forward" -> destination?.let { target ->
+                        TextButton(onClick={ runAction { api,token ->
+                            val sent=api.forwardMessage(item,requireNotNull(target.channelId),token)
+                            return@runAction {
+                                onForwarded(target,sent)
+                                android.widget.Toast.makeText(context,"Переслано в "+target.name,android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        } }) { Text("Переслать") }
+                    }
+                    else -> Unit
+                }
+            }
+        )
+    }
 
     val startVoiceRecording: () -> Unit = {
         if (chat.channelId == null || sessionToken == null) {
@@ -1512,6 +1669,7 @@ private fun ConversationScreen(
         if (granted) startVoiceRecording() else messageError = "Разрешите доступ к микрофону для записи голосовых сообщений"
     }
     val uploadAttachments: (List<Uri>) -> Unit = { selectedUris ->
+        val replyingTo = reply
         val channelId = chat.channelId
         val token = sessionToken
         if (channelId == null || token == null) {
@@ -1534,11 +1692,12 @@ private fun ConversationScreen(
                             ?: throw IllegalStateException("Не удалось прочитать файл: $name")
                         api.uploadFile(channelId, bytes, name, mimeType, token)
                     }
-                    api.createPost(channelId, "", token, ids)
+                    api.createPost(channelId, "", token, ids, replyingTo)
                 }.onSuccess { message ->
                     mainThreadHandler.post {
                         messages.add(message)
                         onMessageSent(message)
+                        if(reply == replyingTo) reply = null
                         isUploadingVoice = false
                         uploadStatus = ""
                         messageError = ""
@@ -1580,6 +1739,7 @@ private fun ConversationScreen(
         recordingSeconds = 0
     }
     val sendVoiceRecording: () -> Unit = {
+        val replyingTo = reply
         val file = recordingFile
         val recorder = mediaRecorder
         mediaRecorder = null
@@ -1602,11 +1762,12 @@ private fun ConversationScreen(
                         runCatching {
                             val api = MattermostApi(serverUrl)
                             val fileId = api.uploadAudio(channelId, file.readBytes(), file.name, token)
-                            api.createPost(channelId, "Голосовое сообщение", token, listOf(fileId))
+                            api.createPost(channelId, "Голосовое сообщение", token, listOf(fileId), replyingTo)
                         }.onSuccess { message ->
                             mainThreadHandler.post {
                                 messages.add(message)
                                 onMessageSent(message)
+                        if(reply == replyingTo) reply = null
                                 recordingFile = null
                                 isUploadingVoice = false
                                 recordingSeconds = 0
@@ -1659,7 +1820,7 @@ private fun ConversationScreen(
                 }
         }
     }
-    LaunchedEffect(chat.id, isLoadingMessages, messages.size) {
+    LaunchedEffect(chat.id, isLoadingMessages, messages.lastOrNull()?.postId) {
         if (!isLoadingMessages && messages.isNotEmpty()) {
             // Open and update directly at the newest message; animating from item 0
             // makes the conversation appear to jump through the entire history.
@@ -1774,6 +1935,16 @@ private fun ConversationScreen(
         },
         bottomBar = {
             Column {
+                if(busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                reply?.let { parent ->
+                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start=16.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Ответ на сообщение",color=MaterialTheme.colorScheme.primary,fontSize=13.sp)
+                            Text(parent.summary(),maxLines=1,overflow=TextOverflow.Ellipsis,color=MaterialTheme.colorScheme.onSurface)
+                        }
+                        IconButton(onClick={reply=null}) { Icon(Icons.Default.Close,"Отменить ответ",tint=MaterialTheme.colorScheme.onSurface) }
+                    }
+                }
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showEmojiPicker,
                     enter = androidx.compose.animation.fadeIn(tween(160)) + androidx.compose.animation.expandVertically(animationSpec = tween(180)),
@@ -1867,6 +2038,7 @@ private fun ConversationScreen(
                             }
                         } else {
                             val textToSend = draft.trim()
+                            val replyingTo = reply
                             val channelId = chat.channelId
                             val token = sessionToken
                             if (channelId != null && token != null) {
@@ -1874,11 +2046,12 @@ private fun ConversationScreen(
                                     isSending = true
                                     messageError = ""
                                     networkExecutor.execute {
-                                        runCatching { MattermostApi(serverUrl).createPost(channelId, textToSend, token) }
+                                        runCatching { MattermostApi(serverUrl).createPost(channelId, textToSend, token, reply=replyingTo) }
                                             .onSuccess { message ->
                                                 mainThreadHandler.post {
                                                     messages.add(message)
                                                     onMessageSent(message)
+                        if(reply == replyingTo) reply = null
                                                     draft = ""
                                                     isSending = false
                                                     keyboardController?.hide()
@@ -1937,16 +2110,37 @@ private fun ConversationScreen(
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) { Text("Сегодня", Modifier.padding(horizontal = 13.dp, vertical = 6.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
                 }
             }
-            items(messages) { message ->
+            itemsIndexed(messages, key={index,item -> item.postId.ifBlank { "local-$index" }}) { _, message ->
+                var distance by remember(message.postId) { mutableStateOf(0f) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.mine) Arrangement.End else Arrangement.Start) {
                     val outgoing = message.mine && message.audioFileId == null && message.attachments.isEmpty()
                     val ink = if(outgoing) Color.White else MaterialTheme.colorScheme.onSurface
                     Surface(
+                        modifier = Modifier.widthIn(max=340.dp)
+                            .graphicsLayer { translationX = distance }
+                            .pointerInput(message,threshold) {
+                                detectHorizontalDragGestures(
+                                    onHorizontalDrag={ _,dx -> distance=(distance+dx).coerceIn(0f,threshold*1.35f) },
+                                    onDragCancel={distance=0f},
+                                    onDragEnd={
+                                        if(distance>=threshold && message.postId.isNotBlank()) reply=message
+                                        distance=0f
+                                    }
+                                )
+                            }
+                            .combinedClickable(onLongClickLabel="Действия",onLongClick={choose(message)},onClick={keyboardController?.hide()}),
                         shape = RoundedCornerShape(21.dp,21.dp,if(message.mine) 5.dp else 21.dp,if(message.mine) 21.dp else 5.dp),
                         color = if (outgoing) Color(0xFF1859A1) else MaterialTheme.colorScheme.surface,
                         shadowElevation = 1.dp
                     ) {
                         Column(Modifier.widthIn(max = 340.dp).padding(horizontal = 10.dp, vertical = 6.dp)) {
+                            if(message.replyId.isNotBlank()) {
+                                val original = messages.firstOrNull { it.postId==message.replyId }
+                                Column(Modifier.fillMaxWidth().background(ink.copy(alpha=.12f),RoundedCornerShape(10.dp)).padding(8.dp)) {
+                                    Text("Ответ",color=ink,fontSize=12.sp,fontWeight=FontWeight.Bold)
+                                    Text(original?.summary() ?: "Исходное сообщение недоступно",color=ink,maxLines=2,overflow=TextOverflow.Ellipsis,fontSize=13.sp)
+                                }
+                            }
                             val textOnly = message.audioFileId == null && message.attachments.isEmpty()
                             if (textOnly) {
                                 Text(
@@ -2004,6 +2198,16 @@ private fun ConversationScreen(
                                                 color = if (message.read) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
+                                    }
+                                }
+                            }
+                            if(message.edited) Text("изменено",fontSize=11.sp,color=ink.copy(alpha=.85f))
+                            message.reactions.entries.toList().chunked(3).forEach { group ->
+                                Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                                    group.forEach { (name,users) ->
+                                        val mine=currentUserId!=null && currentUserId in users
+                                        Text((quickEmoji[name] ?: ":$name:")+" "+users.size, color=ink,fontSize=14.sp,maxLines=1,
+                                            modifier=Modifier.padding(top=4.dp).clip(CircleShape).background(ink.copy(alpha=if(mine) .25f else .10f)).clickable { react(message,name) }.padding(horizontal=8.dp,vertical=5.dp))
                                     }
                                 }
                             }
