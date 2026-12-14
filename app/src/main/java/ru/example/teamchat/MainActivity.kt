@@ -636,6 +636,10 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
     }
     var refresh by remember { mutableStateOf(0L) }
     var foreground by remember { mutableStateOf(view.hasWindowFocus()) }
+    DisposableEffect(foreground,selectedChat?.channelId) {
+        visibleChannel=selectedChat?.channelId?.takeIf { foreground }
+        onDispose { visibleChannel=null }
+    }
     DisposableEffect(view) {
         val observer = view.viewTreeObserver
         val listener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { foreground=it }
@@ -646,6 +650,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
         val storage=cache ?: return@LaunchedEffect
         val user=currentUser ?: return@LaunchedEffect
         scheduleInbox(context)
+        registerPush(context)
         snapshotFlow { SavedHome(currentUser ?: user,serverChats.toList()) }.collectLatest { home ->
             withContext(Dispatchers.IO) { storage.saveHome(home) }
         }
@@ -875,6 +880,11 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
 
     val disconnectFromMattermost = {
         val oldCache=cache
+        val previousToken=sessionToken
+        val previousServer=serverUrl
+        if(previousToken!=null && pushConfigured(context)) networkExecutor.execute {
+            runCatching { MattermostApi(previousServer).logout(previousToken) }
+        }
         sessionStore.clear()
         cancelInbox(context)
         networkExecutor.execute { oldCache?.clear() }
@@ -1370,7 +1380,7 @@ private fun SettingsScreen(
                     fontWeight = FontWeight.Medium,
                     color = if (notificationsEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                 )
-                Text("При подключении сообщения приходят сразу. После закрытия приложения Android проверяет их периодически.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if(pushConfigured(context)) "Firebase настроен. Фоновая проверка включена." else "Push пока не подключён. В приложении сообщения приходят сразу, в фоне Android периодически проверяет новые сообщения.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (Build.VERSION.SDK_INT >= 33) {
                         SettingsActionButton("Запросить разрешение", onRequestNotificationPermission, Modifier.fillMaxWidth(), primary = false)
@@ -1998,8 +2008,8 @@ private fun ConversationScreen(
             }.onFailure { error -> messageError = error.message ?: "Не удалось начать запись" }
         }
     }
-    val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startVoiceRecording() else messageError = "Разрешите доступ к микрофону для записи голосовых сообщений"
+    val recordPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        messageError = if (result.values.all { it }) "Для записи снова удерживайте кнопку" else "Для записи нужны разрешения на микрофон и, для видео, камеру"
     }
     val uploadAttachments: (List<Uri>) -> Unit = { selectedUris ->
         val replyingTo = reply
@@ -2045,12 +2055,15 @@ private fun ConversationScreen(
             }
         }
     }
-    val recordRound = roundRecorder({ uploadAttachments(listOf(it)) }, { messageError = it })
     var previews by remember(chat.id) { mutableStateOf<List<Uri>>(emptyList()) }
     var capture by androidx.compose.runtime.saveable.rememberSaveable(chat.id) { mutableStateOf<Uri?>(null) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+    val photoCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         if(ok) capture?.let { previews = (previews + it).take(5); showAttachmentMenu = true }
         capture = null
+    }
+    val photoPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if(allowed) capture?.let { photoCamera.launch(it) }
+        else { capture=null; messageError="Для фото нужен доступ к камере" }
     }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         if(uris.isNotEmpty()) {
@@ -2124,6 +2137,65 @@ private fun ConversationScreen(
         }
     }
 
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var movie by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var locked by remember { mutableStateOf(false) }
+    var camera by remember { mutableStateOf<RoundCapture?>(null) }
+    var finishing by remember { mutableStateOf(false) }
+    fun finishCapture(send:Boolean) {
+        locked=false
+        val active=camera
+        if(active!=null) {
+            if(finishing && send) return
+            finishing=active.stop(send)
+            if(!send || !finishing) {
+                camera=null
+                isRecording=false
+                if(send) messageError="Камера ещё не готова. Удерживайте чуть дольше"
+            }
+        } else if(isRecording) {
+            if(send) sendVoiceRecording() else cancelVoiceRecording()
+        }
+    }
+    fun startCapture():Boolean {
+        if(isUploadingVoice || isSending || isRecording || chat.channelId==null || sessionToken==null) return false
+        val permissions=if(movie) arrayOf(Manifest.permission.RECORD_AUDIO,Manifest.permission.CAMERA) else arrayOf(Manifest.permission.RECORD_AUDIO)
+        if(permissions.any { ContextCompat.checkSelfPermission(context,it)!=PackageManager.PERMISSION_GRANTED }) {
+            recordPermissions.launch(permissions)
+            return false
+        }
+        locked=false
+        messageError=""
+        showEmojiPicker=false
+        if(!movie) startVoiceRecording()
+        else {
+            keyboardController?.hide()
+            focusManager.clearFocus()
+            val active=RoundCapture(context,owner)
+            camera=active
+            recordingSeconds=0
+            isRecording=true
+            active.start { file ->
+                if(camera===active) {
+                    camera=null
+                    finishing=false
+                    isRecording=false
+                    locked=false
+                    if(file==null) messageError="Слишком короткая запись или фронтальная камера недоступна"
+                    else uploadAttachments(listOf(FileProvider.getUriForFile(context,context.packageName+".files",file)))
+                } else file?.delete()
+            }
+        }
+        return isRecording
+    }
+    DisposableEffect(owner,chat.id) {
+        val observer=androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if(event==androidx.lifecycle.Lifecycle.Event.ON_PAUSE) finishCapture(false)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer); finishCapture(false) }
+    }
+    androidx.activity.compose.BackHandler(enabled=isRecording) { finishCapture(false) }
     LaunchedEffect(isRecording) {
         while (isRecording) {
             delay(1_000)
@@ -2233,7 +2305,7 @@ private fun ConversationScreen(
                     }
                 }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
-                    listOf(Triple("Камера",Icons.Default.PhotoCamera,Color(0xFF178776)),Triple("Фото",Icons.Default.InsertPhoto,Color(0xFF0076EE)),Triple("Файл",Icons.Default.InsertDriveFile,Color(0xFF7950D7)),Triple("Кружок",Icons.Default.Videocam,Color(0xFFCE5468))).forEachIndexed { index,(label,icon,tint) ->
+                    listOf(Triple("Камера",Icons.Default.PhotoCamera,Color(0xFF178776)),Triple("Фото",Icons.Default.InsertPhoto,Color(0xFF0076EE)),Triple("Файл",Icons.Default.InsertDriveFile,Color(0xFF7950D7))).forEachIndexed { index,(label,icon,tint) ->
                         if(index>=2 && previews.isNotEmpty() || index!=2 && previews.size==5) return@forEachIndexed
                         Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).clickable {
                             runCatching {
@@ -2242,10 +2314,11 @@ private fun ConversationScreen(
                                         val dir = File(context.cacheDir,"shared-attachments").apply { mkdirs() }
                                         val uri = FileProvider.getUriForFile(context,context.packageName+".files",File.createTempFile("photo_",".jpg",dir))
                                         capture=uri
-                                        camera.launch(uri)
+                                        if(ContextCompat.checkSelfPermission(context,Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)
+                                            photoCamera.launch(uri)
+                                        else photoPermission.launch(Manifest.permission.CAMERA)
                                     }
                                     1 -> photoPicker.launch("image/*")
-                                    3 -> { dismiss(); recordRound() }
                                     else -> { dismiss(); documentPicker.launch(arrayOf("*/*")) }
                                 }
                             }.onFailure { android.widget.Toast.makeText(context,"Не удалось открыть: "+label,android.widget.Toast.LENGTH_SHORT).show() }
@@ -2261,20 +2334,22 @@ private fun ConversationScreen(
             }
         }
     }
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         modifier = Modifier.fillMaxSize().then(backdrop).imePadding(),
         containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
-                modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(horizontal=10.dp, vertical=6.dp).clip(CircleShape).border(glassEdge(),CircleShape),
+                modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(horizontal=12.dp, vertical=3.dp).height(50.dp).clip(CircleShape).border(glassEdge(),CircleShape),
+                expandedHeight = 50.dp,
                 windowInsets = WindowInsets(0,0,0,0),
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(chat.initials, size = 38, color = MaterialTheme.colorScheme.secondaryContainer, foreground = MaterialTheme.colorScheme.primary)
+                        Avatar(chat.initials, size = 32, color = MaterialTheme.colorScheme.secondaryContainer, foreground = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(10.dp))
                         Column {
-                            Text(chat.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                            Text(extras.subtitle(chat), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                            Text(chat.name, fontSize=15.sp,lineHeight=18.sp,maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onSurface)
+                            Text(extras.subtitle(chat),fontSize=11.sp,lineHeight=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis,color=MaterialTheme.colorScheme.primary)
                         }
                     }
                 },
@@ -2339,7 +2414,7 @@ private fun ConversationScreen(
                             Icon(Icons.Default.InsertEmoticon, "Эмодзи", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
                         }
                         if (isRecording) {
-                            Text("Запись · ${recordingSeconds} с", Modifier.weight(1f).padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                            Text((if(locked) "Закреплено" else "↑ Замок")+" · ${recordingSeconds} с", Modifier.weight(1f).padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
                         } else if (isUploadingVoice) {
                             Text(uploadStatus.ifBlank { "Отправляем…" }, Modifier.weight(1f).padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                         } else {
@@ -2359,7 +2434,7 @@ private fun ConversationScreen(
                         }
                         IconButton(
                             onClick = {
-                                if (isRecording) cancelVoiceRecording()
+                                if (isRecording) finishCapture(false)
                                 else showAttachmentMenu = true
                             },
                             enabled = !isUploadingVoice,
@@ -2376,18 +2451,20 @@ private fun ConversationScreen(
                 }
                 Spacer(Modifier.width(8.dp))
                 Surface(
-                    modifier = Modifier.size(44.dp).clip(CircleShape).clickable {
-                        if (isUploadingVoice) {
-                            // Wait for the upload to finish before accepting another voice recording.
-                        } else if (isRecording) {
-                            sendVoiceRecording()
-                        } else if (draft.isBlank()) {
-                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                startVoiceRecording()
-                            } else {
-                                microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
-                            }
-                        } else {
+                    modifier = Modifier.size(44.dp).clip(CircleShape).then(
+                        if(draft.isBlank() || isRecording) Modifier.holdRecorder(
+                            tap = {
+                                if(locked) finishCapture(true)
+                                else if(!isRecording && !isUploadingVoice) {
+                                    movie=!movie
+                                    android.widget.Toast.makeText(context,if(movie) "Удерживайте для видео" else "Удерживайте для голосового",android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            begin = { startCapture() },
+                            lock = { if(isRecording) locked=true },
+                            release = { finishCapture(true) },
+                            cancel = { finishCapture(false) }
+                        ) else Modifier.clickable(enabled=!isUploadingVoice) {
                             val textToSend = draft.trim()
                             val replyingTo = reply
                             val channelId = chat.channelId
@@ -2424,15 +2501,15 @@ private fun ConversationScreen(
                                 focusManager.clearFocus()
                             }
                         }
-                    },
+                     ),
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (isRecording) {
-                            Icon(Icons.Default.StopCircle, "Остановить и отправить запись", tint = MaterialTheme.colorScheme.onPrimary)
+                            Icon(if(locked) Icons.AutoMirrored.Filled.Send else Icons.Default.StopCircle, "Остановить и отправить запись", tint = MaterialTheme.colorScheme.onPrimary)
                         } else if (draft.isBlank()) {
-                            Icon(Icons.Default.Mic, "Записать голосовое сообщение", tint = MaterialTheme.colorScheme.onPrimary)
+                            Icon(if(movie) Icons.Default.Videocam else Icons.Default.Mic, if(movie) "Удерживайте для видео" else "Удерживайте для голоса", tint = MaterialTheme.colorScheme.onPrimary)
                         } else {
                             Icon(Icons.AutoMirrored.Filled.Send, "Отправить", tint = MaterialTheme.colorScheme.onPrimary)
                         }
@@ -2628,6 +2705,8 @@ private fun ConversationScreen(
         }
     }
 }
+    if(isRecording) CaptureOverlay(camera,locked)
+    }
 }
 
 @Composable
@@ -3169,60 +3248,6 @@ private fun chatWallpaper(key: String, show: Boolean, dismiss: () -> Unit): Modi
 
 private const val ROUND_LIMIT = 16L * 1024 * 1024
 private const val ROUND_PREFIX = "bolivar-round-"
-
-@Composable
-private fun roundRecorder(onSend: (Uri) -> Unit, onError: (String) -> Unit): () -> Unit {
-    val context = LocalContext.current
-    var path by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    var preview by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    fun discard() {
-        path?.let { File(it).delete() }
-        path = null
-        preview = false
-    }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val file = path?.let { File(it) }
-        when {
-            result.resultCode != Activity.RESULT_OK -> discard()
-            file == null || file.length()==0L -> { discard(); onError("Камера не сохранила видео") }
-            file.length()>ROUND_LIMIT -> { discard(); onError("Видео больше 16 МБ. Запишите ролик короче") }
-            else -> preview = true
-        }
-    }
-    val pending = path
-    if (preview && pending!=null) {
-        var ready by remember(pending) { mutableStateOf(false) }
-        AlertDialog(onDismissRequest={ discard() },title={Text("Видеосообщение")},
-            text={ Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.fillMaxWidth()) {
-                RoundPlayer(File(pending)) { ready = it }
-                Spacer(Modifier.height(10.dp))
-                Text("Получатели смогут скачать полное видео за пределами круга.",fontSize=13.sp)
-            } },
-            dismissButton={TextButton(onClick={ discard() }) { Text("Отмена") }},
-            confirmButton={TextButton(enabled=ready,onClick={
-                onSend(FileProvider.getUriForFile(context,context.packageName+".files",File(pending)))
-                preview=false
-                path=null
-            }) { Text("Отправить") }})
-    }
-    return {
-        runCatching {
-            val dir = File(context.cacheDir,"shared-attachments").apply { mkdirs() }
-            val file = File.createTempFile(ROUND_PREFIX,".mp4",dir)
-            path=file.path
-            val uri = FileProvider.getUriForFile(context,context.packageName+".files",file)
-            camera.launch(Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE).apply {
-                putExtra(android.provider.MediaStore.EXTRA_OUTPUT,uri)
-                putExtra(android.provider.MediaStore.EXTRA_DURATION_LIMIT,60)
-                putExtra(android.provider.MediaStore.EXTRA_SIZE_LIMIT,ROUND_LIMIT)
-                putExtra(android.provider.MediaStore.EXTRA_VIDEO_QUALITY,0)
-                clipData=android.content.ClipData.newRawUri("video",uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            })
-        }.onFailure { discard(); onError("Не удалось запустить видеокамеру") }
-        Unit
-    }
-}
 
 @Composable
 private fun RoundPlayer(file: File, autoPlay: Boolean = false, onReady: (Boolean) -> Unit = {}) {
