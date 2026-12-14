@@ -266,9 +266,9 @@ internal class MattermostApi(baseUrl: String) {
                         JSONObject(
                             request("GET", "/api/v4/users/$userId/channels/$channelId/unread", token = token).body
                         ).optInt("msg_count", 0)
-                    }.getOrDefault(0)
+                    }.getOrDefault(-1)
                 }
-            }.mapValues { (_, future) -> runCatching { future.get() }.getOrDefault(0) }
+            }.mapValues { (_, future) -> runCatching { future.get() }.getOrDefault(-1) }.filterValues { it>=0 }
         } finally {
             executor.shutdownNow()
         }
@@ -589,6 +589,7 @@ internal class MattermostApi(baseUrl: String) {
             val message = runCatching { JSONObject(responseBody).optString("message") }.getOrNull()
                 ?.takeIf { it.isNotBlank() }
             connection.disconnect()
+            if(status==401) throw SessionExpired()
             throw IllegalStateException(message ?: "Ошибка Mattermost ($status)")
         }
         connection.disconnect()
@@ -623,7 +624,7 @@ internal class MattermostSessionStore(context: android.content.Context) {
 
     fun clear() { preferences.edit().remove("session_token").apply() }
 
-    private fun secretKey(): SecretKey {
+    internal fun secretKey(): SecretKey {
         val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val alias = "mattermost_session_aes"
         (keyStore.getKey(alias, null) as? SecretKey)?.let { return it }
