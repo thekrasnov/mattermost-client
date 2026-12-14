@@ -3,11 +3,11 @@
     android:width="108dp" android:height="108dp"
     android:viewportWidth="2400" android:viewportHeight="2400">
     <group android:translateX="575" android:translateY="552">
-        <path android:fillColor="#0B2146" android:fillType="evenOdd"
+        <path android:fillColor="#000000" android:fillType="evenOdd"
             android:pathData="M262,340 Q467,218 657,191 Q595,231 564,297 C710,265 870,249 941,283 C1057,337 984,498 922,548 Q873,589 806,608 C911,588 1001,627 1037,693 C1080,778 1002,909 940,957 C890,995 841,1006 738,1014 Q500,1034 416,1034 C340,1034 221,1094 137,1159 Q221,1022 256,918 C305,749 370,504 387,377 Q323,385 210,450 Q270,368 297,340 Q281,337 262,340 Z
             M596,398 C674,378 800,359 830,386 C858,412 809,524 741,538 Q610,559 511,590 Q547,492 596,398 Z
             M490,710 C590,680 764,668 821,698 C879,727 840,862 736,886 Q639,906 411,926 Q445,797 490,710 Z"/>
-        <path android:fillColor="#D92418"
+        <path android:fillColor="#000000"
             android:pathData="M977,230 C1003,195 1037,169 1063,137 Q1066,166 1115,197 Q1066,250 1024,296 Q1023,258 977,230 Z"/>
     </group>
 </vector>
