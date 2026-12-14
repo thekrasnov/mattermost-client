@@ -89,13 +89,30 @@ internal class GithubReleaseApi {
         return null
     }
 
-    fun downloadApk(release: GithubApkRelease): ByteArray {
+    fun downloadApk(release: GithubApkRelease, progress: (Int) -> Unit = {}): ByteArray {
         val connection = URL(release.downloadUrl).openConnection() as HttpURLConnection
         connection.connectTimeout = 15_000
         connection.readTimeout = 60_000
         connection.instanceFollowRedirects = true
-        val bytes = connection.inputStream.use { it.readBytes() }
-        connection.disconnect()
+        val bytes = try {
+            connection.inputStream.use { input ->
+                val total = connection.contentLengthLong
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(65536)
+                var last = if(total>0) 0 else -1
+                progress(last)
+                while(true) {
+                    val n = input.read(buffer)
+                    if(n<0) break
+                    output.write(buffer,0,n)
+                    if(total>0) {
+                        val percent = (output.size()*100L/total).coerceAtMost(100).toInt()
+                        if(percent!=last) { last=percent; progress(percent) }
+                    }
+                }
+                output.toByteArray()
+            }
+        } finally { connection.disconnect() }
         release.sha256?.let { expected ->
             val actual = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
                 .joinToString("") { byte -> "%02x".format(byte) }
