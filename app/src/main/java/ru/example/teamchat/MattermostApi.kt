@@ -287,7 +287,7 @@ internal class MattermostApi(baseUrl: String) {
                         val order = payload.optJSONArray("order") ?: JSONArray()
                         val postId = order.optString(0)
                         val post = payload.optJSONObject("posts")?.optJSONObject(postId) ?: return@runCatching null
-                        if (post.optBoolean("is_deleted")) return@runCatching null
+                        if (post.optBoolean("is_deleted") || post.optLong("delete_at") > 0L) return@runCatching null
                         val firstFile = post.optJSONArray("files")?.optJSONObject(0)
                             ?: post.optJSONObject("metadata")?.optJSONArray("files")?.optJSONObject(0)
                         val hasFiles = (post.optJSONArray("file_ids")?.length() ?: 0) > 0 || firstFile != null
@@ -320,7 +320,7 @@ internal class MattermostApi(baseUrl: String) {
         for (index in 0 until order.length()) {
             val postId = order.optString(index)
             val post = posts.optJSONObject(postId) ?: continue
-            if (post.optBoolean("is_deleted")) continue
+            if (post.optBoolean("is_deleted") || post.optLong("delete_at") > 0L) continue
             val apk = parseAttachments(post, postId, token).firstOrNull {
                 it.name.endsWith(".apk", ignoreCase = true) || it.mimeType.equals("application/vnd.android.package-archive", ignoreCase = true)
             }
@@ -362,7 +362,7 @@ internal class MattermostApi(baseUrl: String) {
         return (order.length() - 1 downTo 0).mapNotNull { index ->
             val id = order.optString(index)
             val post = posts.optJSONObject(id) ?: return@mapNotNull null
-            if (post.optBoolean("is_deleted")) return@mapNotNull null
+            if (post.optBoolean("is_deleted") || post.optLong("delete_at") > 0L) return@mapNotNull null
             val message = post.optString("message")
             val attachments = parseAttachments(post, id, token)
             val audioFileId = attachments.firstOrNull { it.mimeType.startsWith("audio/") }?.id
@@ -375,7 +375,12 @@ internal class MattermostApi(baseUrl: String) {
                 read = post.optString("user_id") == currentUserId && otherMembersLastViewed >= createdAt && createdAt > 0L,
                 audioFileId = audioFileId,
                 attachments = attachments,
-                createdAt = createdAt
+                createdAt = createdAt,
+                postId = id,
+                rootId = post.optString("root_id"),
+                replyId = post.optJSONObject("props")?.optString("bolivar_reply_to")?.takeIf { it.isNotBlank() } ?: post.optString("root_id"),
+                edited = post.optLong("edit_at") > 0,
+                reactions = parseReactions(post.optJSONObject("metadata")?.optJSONArray("reactions"))
             )
         }
     }
@@ -417,8 +422,44 @@ internal class MattermostApi(baseUrl: String) {
         }
     }
 
-    fun createPost(channelId: String, message: String, token: String, fileIds: List<String> = emptyList()): MessageItem {
+    private fun parseReactions(array: JSONArray?): Map<String, Set<String>> {
+        val groups = mutableMapOf<String, MutableSet<String>>()
+        for (i in 0 until (array?.length() ?: 0)) {
+            val r = array?.optJSONObject(i) ?: continue
+            if (r.optLong("delete_at") == 0L) groups.getOrPut(r.optString("emoji_name")) { mutableSetOf() }.add(r.optString("user_id"))
+        }
+        return groups
+    }
+
+    fun react(postId: String, userId: String, emoji: String, remove: Boolean, token: String) {
+        require(emoji.matches(Regex("[a-zA-Z0-9_+-]+")))
+        if (remove) request("DELETE", "/api/v4/users/$userId/posts/$postId/reactions/$emoji", token)
+        else request("POST", "/api/v4/reactions", token, JSONObject().put("user_id",userId).put("post_id",postId).put("emoji_name",emoji))
+    }
+
+    fun editMessage(id: String, value: String, token: String): String {
+        val response = request("PUT", "/api/v4/posts/$id/patch", token, JSONObject().put("message", value))
+        return JSONObject(response.body).getString("message")
+    }
+
+    fun deleteMessage(id: String, token: String) {
+        request("DELETE", "/api/v4/posts/$id", token)
+    }
+
+    fun forwardMessage(source: MessageItem, target: String, token: String): MessageItem {
+        val files = source.attachments.map {
+            val name = it.name.filterNot { c -> c.isISOControl() || c == '"' }
+            uploadFile(target, downloadFile(it.id,token), name, it.mimeType.substringBefore(';').filterNot { c -> c.isISOControl() }, token)
+        }
+        return createPost(target,source.text,token,files)
+    }
+
+    fun createPost(channelId: String, message: String, token: String, fileIds: List<String> = emptyList(), reply: MessageItem? = null): MessageItem {
         val body = JSONObject().put("channel_id", channelId).put("message", message)
+        if (reply != null) {
+            body.put("root_id", reply.rootId.ifBlank { reply.postId })
+            body.put("props", JSONObject().put("bolivar_reply_to",reply.postId))
+        }
         if (fileIds.isNotEmpty()) body.put("file_ids", JSONArray(fileIds))
         val json = JSONObject(
             request(
@@ -444,7 +485,10 @@ internal class MattermostApi(baseUrl: String) {
             read = false,
             audioFileId = audioFileId,
             attachments = attachments,
-            createdAt = json.optLong("create_at")
+            createdAt = json.optLong("create_at"),
+            postId = postId,
+            rootId = json.optString("root_id"),
+            replyId = reply?.postId.orEmpty()
         )
     }
 
