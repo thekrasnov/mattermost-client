@@ -176,9 +176,9 @@ import kotlinx.coroutines.withContext
 @Composable
 private fun Modifier.waveBackdrop(): Modifier {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.4f
-    val shades = if (dark) listOf(Color(0xFF20333F), Color(0xFF09141C), Color(0xFF103A40))
-        else listOf(Color(0xFFABD6FF), Color(0xFFEAF6FF), Color(0xFFBADBFF))
-    val glow = if (dark) Color(0xFF20F2DC) else Color.White
+    if (dark) return background(MaterialTheme.colorScheme.background)
+    val shades = listOf(Color(0xFFABD6FF), Color(0xFFEAF6FF), Color(0xFFBADBFF))
+    val glow = Color.White
     return drawWithCache {
         val w = size.width
         val h = size.height
@@ -189,14 +189,14 @@ private fun Modifier.waveBackdrop(): Modifier {
                 cubicTo(w*.44f,h*(y-.18f),w*.58f,h*(y+.12f),w,h*(y-.13f))
             }
             val fill = Path().apply { addPath(edge); lineTo(w,h); lineTo(0f,h); close() }
-            val light = Brush.verticalGradient(listOf(glow.copy(alpha=if (dark) .085f else .32f),Color.Transparent), h*(y-.13f),h*(y+.13f))
+            val light = Brush.verticalGradient(listOf(glow.copy(alpha=.32f),Color.Transparent), h*(y-.13f),h*(y+.13f))
             Triple(edge,fill,light)
         }
         onDrawBehind {
             drawRect(base)
             waves.forEach { (edge,fill,light) ->
                 drawPath(fill,light)
-                drawPath(edge,glow.copy(alpha=if(dark) .20f else .64f),style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                drawPath(edge,glow.copy(alpha=.64f),style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
             }
         }
     }
@@ -339,6 +339,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatConsumed: () -> Unit = {}) {
+    var settingsPage by remember { mutableStateOf("appearance") }
     var selectedSection by remember { mutableStateOf("Чаты") }
     var selectedChat by remember { mutableStateOf<ChatItem?>(null) }
     val uiContext = LocalContext.current
@@ -373,19 +374,19 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
     }
     val appColorScheme = if (darkTheme) {
         darkColorScheme(
-            primary = Color(0xFF51EFDC),
-            onPrimary = Color(0xFF042A2B),
+            primary = Color(0xFF91C7FF),
+            onPrimary = Color(0xFF071729),
             secondary = Color(0xFFAEC9E6),
-            secondaryContainer = Color(0xFF18484D),
-            background = Color(0xFF0D171F),
-            surface = Color(0xFF192931),
-            surfaceVariant = Color(0xFF233C45),
-            onSurface = Color(0xFFF2FBFF),
-            onSurfaceVariant = Color(0xFFB7CDD4)
+            secondaryContainer = Color(0xFF253B54),
+            background = Color(0xFF101722),
+            surface = Color(0xFF1C2737),
+            surfaceVariant = Color(0xFF29384C),
+            onSurface = Color(0xFFF8FAFF),
+            onSurfaceVariant = Color(0xFFC4D1E2)
         )
     } else {
         lightColorScheme(
-            primary = Color(0xFF0069D9),
+            primary = Color(0xFF005BBE),
             onPrimary = Color.White,
             secondary = Color(0xFF718BAA),
             secondaryContainer = Color(0xFFD4E9FF),
@@ -393,7 +394,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
             surface = Color(0xFFF7FBFF),
             surfaceVariant = Color(0xFFE6F2FF),
             onSurface = Color(0xFF0B1B32),
-            onSurfaceVariant = Color(0xFF425874)
+            onSurfaceVariant = Color(0xFF354860)
         )
     }
     val updateThemeMode: (AppThemeMode) -> Unit = { mode ->
@@ -822,6 +823,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
           } else {
             MainSection(
                 section = selectedSection,
+                settingsPage = settingsPage,
                 onSection = { selectedSection = it },
                 onChat = openChat,
                 chats = serverChats,
@@ -837,7 +839,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                         onSaveProfile = saveProfile,
                         onUploadAvatar = uploadAvatar,
                         openSettings = { category ->
-                            context.getSharedPreferences("settings_ui", 0).edit().putString("expanded_category",category).apply()
+                            settingsPage = category
                             selectedSection = "Настройки"
                         },
                         modifier = modifier
@@ -845,6 +847,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                 },
                 settingsContent = { modifier ->
                     SettingsScreen(
+                        page = settingsPage,
                         themeMode = themeMode,
                         onThemeMode = updateThemeMode,
                         serverUrl = serverUrl,
@@ -898,6 +901,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainSection(
+    settingsPage: String,
     section: String,
     onSection: (String) -> Unit,
     onChat: (ChatItem) -> Unit,
@@ -922,7 +926,7 @@ private fun MainSection(
                     onHorizontalDrag = { _, dragAmount -> horizontalDrag += dragAmount },
                     onDragEnd = {
                         if (kotlin.math.abs(horizontalDrag) >= swipeThreshold) {
-                            val sections = listOf("Чаты", "Контакты", "Профиль", "Настройки")
+                            val sections = listOf("Чаты", "Контакты", "Профиль") + if(section == "Настройки") listOf("Настройки") else emptyList()
                             val currentIndex = sections.indexOf(section).coerceAtLeast(0)
                             val nextIndex = (currentIndex + if (horizontalDrag < 0) 1 else -1)
                                 .coerceIn(sections.indices)
@@ -938,7 +942,17 @@ private fun MainSection(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(if (section == "Чаты") "ГК Боливар" else section, fontSize = 27.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    val title = when(section) {
+                        "Чаты" -> "ГК Боливар"
+                        "Настройки" -> when(settingsPage) {
+                            "notifications" -> "Уведомления"
+                            "updates" -> "Обновления"
+                            "connection" -> "Подключение"
+                            else -> "Оформление"
+                        }
+                        else -> section
+                    }
+                    Text(title, fontSize = 27.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                 },
                 navigationIcon = {
                     if (section == "Настройки") IconButton(onClick = { onSection("Профиль") }) {
@@ -990,7 +1004,7 @@ private fun MainSection(
                             ) {
                                 Icon(icon, contentDescription = label, tint = if (selected) navSelectedColor else navTextColor, modifier = Modifier.size(19.dp))
                                 Spacer(Modifier.height(2.dp))
-                                Text(label, fontSize = 11.sp, color = if (selected) navSelectedColor else navTextColor, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                                Text(label, fontSize = 12.sp, color = if (selected) navSelectedColor else navTextColor, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
                             }
                         }
                     }
@@ -1001,7 +1015,7 @@ private fun MainSection(
         AnimatedContent(
             targetState = section,
             transitionSpec = {
-                val sections = listOf("Чаты", "Контакты", "Профиль", "Настройки")
+                val sections = listOf("Чаты", "Контакты", "Профиль") + if(section == "Настройки") listOf("Настройки") else emptyList()
                 val direction = if (sections.indexOf(targetState) > sections.indexOf(initialState)) 1 else -1
                 val slideSpec = tween<IntOffset>(durationMillis = 240, easing = FastOutSlowInEasing)
                 val fadeSpec = tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing)
@@ -1022,6 +1036,7 @@ private fun MainSection(
 
 @Composable
 private fun SettingsScreen(
+    page: String,
     themeMode: AppThemeMode,
     onThemeMode: (AppThemeMode) -> Unit,
     serverUrl: String,
@@ -1037,12 +1052,6 @@ private fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val settingsPrefs = remember { context.getSharedPreferences("settings_ui", 0) }
-    var expandedCategory by remember { mutableStateOf(settingsPrefs.getString("expanded_category", "") ?: "") }
-    val toggleCategory: (String) -> Unit = { category ->
-        expandedCategory = if (expandedCategory == category) "" else category
-        settingsPrefs.edit().putString("expanded_category", expandedCategory).apply()
-    }
     var address by remember { mutableStateOf(serverUrl) }
     var login by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -1050,20 +1059,15 @@ private fun SettingsScreen(
     val options = listOf(
         AppThemeMode.SYSTEM to ("Как в системе" to "Автоматически подстраиваться под Android"),
         AppThemeMode.LIGHT to ("Светлое стекло" to "Голубой фон и синие акценты"),
-        AppThemeMode.DARK to ("Графит" to "Тёмный фон и бирюзовые акценты")
+        AppThemeMode.DARK to ("Ночная синь" to "Тёмно-синий фон и белый текст")
     )
 
     Column(
         modifier = modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Настройте приложение под себя", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        SettingsAccordion(
-            title = "Оформление",
-            summary = options.firstOrNull { it.first == themeMode }?.second?.first ?: "Как в системе",
-            expanded = expandedCategory == "appearance",
-            onClick = { toggleCategory("appearance") }
-        ) {
+
+        if (page == "appearance") SettingsPanel {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 options.forEachIndexed { index, (mode, labels) ->
                     Row(
@@ -1075,14 +1079,14 @@ private fun SettingsScreen(
                     ) {
                         val sample = when(mode) {
                             AppThemeMode.LIGHT -> listOf(Color.White, Color(0xFF007AFF))
-                            AppThemeMode.DARK -> listOf(Color(0xFF10232A), Color(0xFF51EFDC))
-                            AppThemeMode.SYSTEM -> listOf(Color.White,Color(0xFF112633))
+                            AppThemeMode.DARK -> listOf(Color(0xFF111B2B), Color(0xFF91C7FF))
+                            AppThemeMode.SYSTEM -> listOf(Color.White,Color(0xFF111B2B))
                         }
                         Box(Modifier.size(34.dp).clip(CircleShape).background(Brush.linearGradient(sample)).border(glassEdge(),CircleShape))
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(labels.first, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                            Text(labels.second, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(labels.first, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                            Text(labels.second, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         RadioButton(selected = themeMode == mode, onClick = { onThemeMode(mode) })
                     }
@@ -1098,49 +1102,35 @@ private fun SettingsScreen(
             notificationManager.getNotificationChannel(MESSAGE_NOTIFICATION_CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
         } else true
         val notificationsEnabled = notificationManager.areNotificationsEnabled() && channelEnabled
-        SettingsAccordion(
-            title = "Уведомления",
-            summary = if (notificationsEnabled) "Разрешены" else "Отключены в Android",
-            expanded = expandedCategory == "notifications",
-            onClick = { toggleCategory("notifications") }
-        ) {
+        if (page == "notifications") SettingsPanel {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     if (notificationsEnabled) "Уведомления разрешены" else "Уведомления отключены в Android",
                     fontWeight = FontWeight.Medium,
-                    color = if (notificationsEnabled) MaterialTheme.colorScheme.primary else Color(0xFFB34343)
+                    color = if (notificationsEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                 )
-                Text("Новые сообщения проверяются, пока приложение запущено. Для доставки уведомлений разреши их в Android.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Новые сообщения проверяются, пока приложение запущено. Для доставки уведомлений разреши их в Android.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (Build.VERSION.SDK_INT >= 33) {
-                        SettingsActionButton("Запросить разрешение", onRequestNotificationPermission, Modifier.weight(1f), primary = false)
+                        SettingsActionButton("Запросить разрешение", onRequestNotificationPermission, Modifier.fillMaxWidth(), primary = false)
                     }
                     SettingsActionButton(
                         "Настройки Android",
                         {
                             context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
                         },
-                        Modifier.weight(1f),
+                        Modifier.fillMaxWidth(),
                         primary = false
                     )
                 }
             }
         }
 
-        SettingsAccordion(
-            title = "Обновления",
-            summary = if (updateStatus.isBlank()) "Проверка через GitHub Releases" else updateStatus,
-            expanded = expandedCategory == "updates",
-            onClick = { toggleCategory("updates") }
-        ) {
+        if (page == "updates") SettingsPanel {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Источник: GitHub Releases · ${AppUpdateRepository.owner}/${AppUpdateRepository.name}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    "Приложение проверяет GitHub Releases, скачивает APK и сверяет его подпись. " +
-                        "Установку нужно подтвердить в системном окне Android.",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                @Suppress("DEPRECATION")
+                val version = context.packageManager.getPackageInfo(context.packageName,0).versionName
+                Text("Установлена версия $version", fontSize=16.sp, fontWeight=FontWeight.Medium)
                 SettingsActionButton(
                     if (isCheckingUpdate) "Проверяем…" else "Проверить обновления",
                     onCheckForUpdate,
@@ -1148,7 +1138,7 @@ private fun SettingsScreen(
                     primary = true
                 )
                 if (updateStatus.isNotBlank()) {
-                    Text(updateStatus, fontSize = 12.sp, color = if (updateStatus.contains("заблокировано", true)) Color(0xFFB34343) else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(updateStatus, fontSize = 14.sp, color = if (updateStatus.contains("заблокировано", true)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(
                     "При первом обновлении Android может попросить разрешить установку из приложения. Это системная защита; разрешение задаётся один раз.",
@@ -1158,12 +1148,7 @@ private fun SettingsScreen(
             }
         }
 
-        SettingsAccordion(
-            title = "Подключение",
-            summary = if (connectedUser != null) "Подключено · ${connectedUser.displayName}" else "Вход в Mattermost",
-            expanded = expandedCategory == "connection",
-            onClick = { toggleCategory("connection") }
-        ) {
+        if (page == "connection") SettingsPanel {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (connectedUser != null) {
                     Text("Mattermost подключён", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
@@ -1211,7 +1196,7 @@ private fun SettingsScreen(
                     )
                     if (connectionStatus.isNotBlank()) {
                         val isError = connectionStatus.contains("ошиб", true) || connectionStatus.contains("не ", true)
-                        Text(connectionStatus, fontSize = 13.sp, color = if (isError) Color(0xFFB34343) else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(connectionStatus, fontSize = 13.sp, color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text("Пароль не сохраняется. Адрес использует защищённое HTTPS-соединение.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -1221,44 +1206,10 @@ private fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsAccordion(
-    title: String,
-    summary: String,
-    expanded: Boolean,
-    onClick: () -> Unit,
-    content: @Composable () -> Unit
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha=.76f), border = glassEdge(),
-        tonalElevation = if (expanded) 2.dp else 0.dp
-    ) {
-        Column {
-            Row(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                    Text(summary, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Icon(
-                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = if (expanded) "Свернуть" else "Развернуть",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            AnimatedVisibility(visible = expanded) {
-                Column {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f))
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        content()
-                    }
-                }
-            }
-        }
+private fun SettingsPanel(content: @Composable () -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) { content() }
     }
 }
 
@@ -1361,7 +1312,7 @@ private fun ConnectionOnboardingScreen(
                     Text(
                         connectionStatus,
                         fontSize = 13.sp,
-                        color = if (isError) Color(0xFFB34343) else MaterialTheme.colorScheme.primary
+                        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                     )
                 }
                 SettingsActionButton(
@@ -1433,7 +1384,7 @@ private fun ChatList(
                     Surface(
                         modifier = Modifier.clip(CircleShape).clickable { filter = label },
                         shape = CircleShape,
-                        border = glassEdge(), color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.surface.copy(alpha=.55f)
+                        border = glassEdge(), color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha=.55f)
                     ) {
                         Text(label, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, fontSize = 14.sp)
                     }
@@ -1473,11 +1424,11 @@ private fun ChatRow(chat: ChatItem, pinned: Boolean, onClick: () -> Unit, onTogg
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(chat.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (pinned) Text("📌", fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp))
-                if (chat.time.isNotBlank()) Text(chat.time, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (chat.time.isNotBlank()) Text(chat.time, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(chat.preview, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(chat.preview, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (chat.unread > 0) {
                     Spacer(Modifier.width(8.dp))
                     Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(chat.unread.toString(), color = MaterialTheme.colorScheme.onPrimary) }
@@ -1955,11 +1906,11 @@ private fun ConversationScreen(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (isRecording) {
-                            Icon(Icons.Default.StopCircle, "Остановить и отправить запись", tint = Color.White)
+                            Icon(Icons.Default.StopCircle, "Остановить и отправить запись", tint = MaterialTheme.colorScheme.onPrimary)
                         } else if (draft.isBlank()) {
-                            Icon(Icons.Default.Mic, "Записать голосовое сообщение", tint = Color.White)
+                            Icon(Icons.Default.Mic, "Записать голосовое сообщение", tint = MaterialTheme.colorScheme.onPrimary)
                         } else {
-                            Icon(Icons.AutoMirrored.Filled.Send, "Отправить", tint = Color.White)
+                            Icon(Icons.AutoMirrored.Filled.Send, "Отправить", tint = MaterialTheme.colorScheme.onPrimary)
                         }
                     }
                 }
@@ -1972,7 +1923,7 @@ private fun ConversationScreen(
             Text("Загружаем сообщения…", Modifier.padding(horizontal = 18.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         }
         if (messageError.isNotBlank()) {
-            Text(messageError, Modifier.padding(horizontal = 18.dp, vertical = 8.dp), color = Color(0xFFB34343), fontSize = 13.sp)
+            Text(messageError, Modifier.padding(horizontal = 18.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
         }
         if (!isLoadingMessages) {
         LazyColumn(
@@ -1989,10 +1940,10 @@ private fun ConversationScreen(
             items(messages) { message ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.mine) Arrangement.End else Arrangement.Start) {
                     val outgoing = message.mine && message.audioFileId == null && message.attachments.isEmpty()
-                    val ink = if(outgoing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    val ink = if(outgoing) Color.White else MaterialTheme.colorScheme.onSurface
                     Surface(
                         shape = RoundedCornerShape(21.dp,21.dp,if(message.mine) 5.dp else 21.dp,if(message.mine) 21.dp else 5.dp),
-                        color = if (outgoing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha=.92f),
+                        color = if (outgoing) Color(0xFF1859A1) else MaterialTheme.colorScheme.surface,
                         shadowElevation = 1.dp
                     ) {
                         Column(Modifier.widthIn(max = 340.dp).padding(horizontal = 10.dp, vertical = 6.dp)) {
@@ -2002,7 +1953,7 @@ private fun ConversationScreen(
                                     buildAnnotatedString {
                                         append(message.text)
                                         append("  ")
-                                        withStyle(SpanStyle(fontSize = 10.sp, color = ink.copy(alpha=.78f))) {
+                                        withStyle(SpanStyle(fontSize = 12.sp, color = ink.copy(alpha=.92f))) {
                                             append(message.time)
                                         }
                                         if (message.mine) {
@@ -2104,7 +2055,7 @@ private fun AttachmentMessageBubble(attachment: MessageAttachment, serverUrl: St
                 }
             }
             Text(attachment.name, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (error.isNotBlank()) Text(error, fontSize = 11.sp, color = Color(0xFFB34343))
+            if (error.isNotBlank()) Text(error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
         }
     } else {
         Surface(
@@ -2131,7 +2082,7 @@ private fun AttachmentMessageBubble(attachment: MessageAttachment, serverUrl: St
                 else Icon(Icons.Default.Download, contentDescription = "Скачать и открыть", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (error.isNotBlank()) Text(error, fontSize = 11.sp, color = Color(0xFFB34343))
+        if (error.isNotBlank()) Text(error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
     }
 }
 
@@ -2277,7 +2228,7 @@ private fun AudioMessageBubble(fileId: String, serverUrl: String, token: String,
                 )
             }
         }
-        if (error.isNotBlank()) Text(error, fontSize = 10.sp, color = Color(0xFFB34343), maxLines = 2)
+        if (error.isNotBlank()) Text(error, fontSize = 10.sp, color = MaterialTheme.colorScheme.error, maxLines = 2)
     }
 }
 
@@ -2359,7 +2310,7 @@ private fun PhoneContactsScreen(modifier: Modifier) {
                 singleLine = true,
                 label = { Text("Поиск контактов") }
             )
-            if (loadError.isNotBlank()) Text(loadError, Modifier.padding(vertical = 10.dp), color = Color(0xFFB34343))
+            if (loadError.isNotBlank()) Text(loadError, Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.error)
             if (isLoading) Text("Загружаем контакты…", Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else if (loadError.isBlank() && filtered.isEmpty()) {
                 val emptyText = if (contacts.isEmpty()) "В телефонной книге нет контактов с номером телефона" else "Ничего не найдено"
@@ -2409,6 +2360,7 @@ private fun ProfileScreen(
     ) {
         if (connectedUser != null) {
             var edit by remember { mutableStateOf(false) }
+            BackHandler(enabled = edit) { edit=false }
             Box(Modifier.clickable(enabled = !isSaving) { avatarPicker.launch("image/*") }) {
                 Box(Modifier.border(2.dp, Color.White.copy(alpha=.65f), CircleShape).padding(4.dp)) {
                     ProfileAvatar(connectedUser.displayName.take(2).uppercase(), avatar, 128)
@@ -2419,10 +2371,10 @@ private fun ProfileScreen(
             Text(connectedUser.displayName, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             Text("@${connectedUser.username}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(22.dp))
-            Surface(Modifier.fillMaxWidth(), shape=RoundedCornerShape(24.dp),border=glassEdge(),color=MaterialTheme.colorScheme.surface.copy(alpha=.72f)) {
+            if (!edit) Surface(Modifier.fillMaxWidth(), shape=RoundedCornerShape(24.dp),border=glassEdge(),color=MaterialTheme.colorScheme.surface, contentColor=MaterialTheme.colorScheme.onSurface) {
                 Column {
                     listOf(
-                        Triple("Мой профиль", Icons.Default.PersonOutline, "edit"),
+                        Triple("Изменить профиль", Icons.Default.PersonOutline, "edit"),
                         Triple("Уведомления", Icons.Default.Notifications, "notifications"),
                         Triple("Оформление", Icons.Default.Palette, "appearance"),
                         Triple("Обновления", Icons.Default.SystemUpdate, "updates"),
@@ -2441,7 +2393,10 @@ private fun ProfileScreen(
             Spacer(Modifier.height(10.dp))
             Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Личные данные", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text("Личные данные", Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
+                        IconButton(onClick={edit=false}) { Icon(Icons.Default.Close,"Закрыть") }
+                    }
                     OutlinedTextField(
                         value = firstName,
                         onValueChange = { firstName = it },
@@ -2475,7 +2430,7 @@ private fun ProfileScreen(
             }
             if (status.isNotBlank()) {
                 Spacer(Modifier.height(10.dp))
-                Text(status, fontSize = 13.sp, color = if (status.contains("не ", true) || status.contains("ошиб", true)) Color(0xFFB34343) else MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(status, fontSize = 13.sp, color = if (status.contains("не ", true) || status.contains("ошиб", true)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
             Avatar("MM", size = 82, color = MaterialTheme.colorScheme.secondaryContainer, foreground = MaterialTheme.colorScheme.primary)
