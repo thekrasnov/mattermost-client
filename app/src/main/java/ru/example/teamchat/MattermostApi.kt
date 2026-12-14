@@ -576,13 +576,68 @@ internal class MattermostApi(baseUrl: String) {
             .ifBlank { json.optString("nickname").ifBlank { json.optString("username") } }
     )
 
+    fun storyChannel(token:String, user:String, join:Boolean=false):String? {
+        val teams=JSONArray(request("GET","/api/v4/users/me/teams",token).body)
+        val team=(0 until teams.length()).map { teams.getJSONObject(it) }
+            .singleOrNull { it.optString("name").equals("bolivar",true) }
+            ?: error("Нет доступа к команде «Боливар»")
+        val teamId=team.getString("id")
+        val slug="bolivar-stories"
+        val joined=JSONArray(request("GET","/api/v4/users/$user/teams/$teamId/channels",token).body)
+        for(i in 0 until joined.length()) {
+            val channel=joined.getJSONObject(i)
+            if(channel.optString("name")==slug && channel.optString("type")=="O") return channel.getString("id")
+        }
+        if(!join) return null
+        val existing=request("GET","/api/v4/teams/$teamId/channels/name/$slug",token,allowMissing=true).body
+        if(existing.isEmpty()) {
+            val data=JSONObject().put("team_id",teamId).put("name",slug).put("type","O")
+                .put("display_name","Истории").put("purpose","Истории сотрудников. В ленте приложения видны 24 часа. Материалы и реакции сохраняются в канале.")
+            return JSONObject(request("POST","/api/v4/channels",token,data).body).getString("id")
+        }
+        val channel=JSONObject(existing)
+        check(channel.getString("type")=="O" && channel.getString("team_id")==teamId && channel.getString("display_name")=="Истории") {
+            "Имя канала уже занято. Обратитесь к администратору."
+        }
+        val id=channel.getString("id")
+        request("POST","/api/v4/channels/$id/members",token,JSONObject().put("user_id",user))
+        return id
+    }
+
+    fun loadStories(channel:String,token:String):List<Story> {
+        val cutoff=System.currentTimeMillis()-STORY_DAY
+        val feed=JSONObject(request("GET","/api/v4/channels/$channel/posts?since=$cutoff",token).body)
+        val posts=feed.optJSONObject("posts") ?: return emptyList()
+        val entries=posts.keys().asSequence().map { posts.getJSONObject(it) }.filter {
+            it.optLong("create_at")>cutoff && it.optLong("delete_at")==0L &&
+                it.optString("message").startsWith(STORY_TAG) && it.optString("channel_id")==channel
+        }.mapNotNull { post ->
+            val file=parseAttachments(post,post.getString("id"),token).singleOrNull() ?: return@mapNotNull null
+            if(file.size !in 1L..STORY_LIMIT || !(file.mimeType.startsWith("image/") || file.mimeType.startsWith("video/"))) return@mapNotNull null
+            Story(post.getString("id"),post.getString("user_id"),"",post.getLong("create_at"),
+                post.optString("message").removePrefix(STORY_TAG).trim(),file,
+                parseReactions(post.optJSONObject("metadata")?.optJSONArray("reactions")))
+        }.sortedBy { it.time }.toList()
+        val people=storyNames(entries.map { it.author }.distinct(),token)
+        return entries.map { it.copy(name=people[it.author] ?: "Сотрудник") }
+    }
+
+    fun storyNames(ids:List<String>,token:String):Map<String,String> =
+        ids.chunked(80).flatMap { usersByIds(it,token).values }.associate { it.id to it.displayName.ifBlank { it.username } }
+
+    fun storyReply(me:String,story:Story,text:String,token:String) {
+        val dm=JSONObject(request("POST","/api/v4/channels/direct",token,JSONArray(listOf(me,story.author))).body)
+        createPost(dm.getString("id"),"Ответ на историю · "+java.text.SimpleDateFormat("dd.MM HH:mm",java.util.Locale.getDefault()).format(java.util.Date(story.time))+"\n"+text,token)
+    }
+
     private data class Response(val body: String, val token: String?)
 
     private fun request(
         method: String,
         path: String,
         token: String? = null,
-        body: Any? = null
+        body: Any? = null,
+        allowMissing:Boolean = false
     ): Response {
         val connection = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
@@ -607,6 +662,7 @@ internal class MattermostApi(baseUrl: String) {
             val message = runCatching { JSONObject(responseBody).optString("message") }.getOrNull()
                 ?.takeIf { it.isNotBlank() }
             connection.disconnect()
+            if(allowMissing && status==404) return Response("",null)
             if(status==401) throw SessionExpired()
             throw IllegalStateException(message ?: "Ошибка Mattermost ($status)")
         }
