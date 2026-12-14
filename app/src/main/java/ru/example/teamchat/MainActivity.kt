@@ -42,6 +42,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.luminance
@@ -187,7 +189,7 @@ import kotlinx.coroutines.withContext
 @Composable
 private fun Modifier.waveBackdrop(): Modifier {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.4f
-    if (dark) return background(MaterialTheme.colorScheme.background)
+    if (dark || MaterialTheme.colorScheme.primary == Emerald) return background(MaterialTheme.colorScheme.background)
     val shades = listOf(Color(0xFFABD6FF), Color(0xFFEAF6FF), Color(0xFFBADBFF))
     val glow = Color.White
     return drawWithCache {
@@ -218,7 +220,26 @@ private fun glassEdge() = BorderStroke(1.dp, Brush.linearGradient(listOf(
     Color.White.copy(alpha=.65f), Color.White.copy(alpha=.13f), MaterialTheme.colorScheme.primary.copy(alpha=.32f)
 )))
 
-private enum class AppThemeMode { SYSTEM, LIGHT, DARK }
+private enum class AppThemeMode { SYSTEM, LIGHT, DARK, EMERALD }
+private val Emerald = Color(0xFF007454)
+
+@Composable
+private fun Modifier.scrollEdges(top: Dp, bottom: Dp): Modifier {
+    val base = MaterialTheme.colorScheme.background
+    return drawWithCache {
+        val t = top.toPx().coerceAtMost(size.height * .45f)
+        val b = bottom.toPx().coerceAtMost(size.height * .45f)
+        val clear = base.copy(alpha=0f)
+        val cover = base.copy(alpha=.97f)
+        val upper = if(t>0f) Brush.verticalGradient(0f to cover, .55f to base.copy(alpha=.78f), 1f to clear, startY=0f, endY=t) else null
+        val lower = if(b>0f) Brush.verticalGradient(0f to clear, .45f to base.copy(alpha=.72f), 1f to cover, startY=size.height-b, endY=size.height) else null
+        onDrawWithContent {
+            drawContent()
+            if(upper!=null) drawRect(upper,size=androidx.compose.ui.geometry.Size(size.width,t))
+            if(lower!=null) drawRect(lower,topLeft=androidx.compose.ui.geometry.Offset(0f,size.height-b),size=androidx.compose.ui.geometry.Size(size.width,b))
+        }
+    }
+}
 
 internal data class ChatItem(
     val id: String,
@@ -378,7 +399,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
     }
     val darkTheme = when (themeMode) {
         AppThemeMode.SYSTEM -> isSystemInDarkTheme()
-        AppThemeMode.LIGHT -> false
+        AppThemeMode.LIGHT, AppThemeMode.EMERALD -> false
         AppThemeMode.DARK -> true
     }
     SideEffect {
@@ -394,7 +415,18 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
             }
         }
     }
-    val appColorScheme = if (darkTheme) {
+    val appColorScheme = if (themeMode == AppThemeMode.EMERALD) {
+        lightColorScheme(
+            primary = Emerald, onPrimary = Color.White,
+            primaryContainer = Color(0xFFCBF5D7), onPrimaryContainer = Color(0xFF103C29),
+            secondary = Color(0xFF326755), secondaryContainer = Color(0xFFD8F6E5),
+            onSecondaryContainer = Color(0xFF103C29),
+            background = Color(0xFFF2EFE8), onBackground = Color(0xFF101D19),
+            surface = Color.White, surfaceVariant = Color(0xFFECF2EF),
+            onSurface = Color(0xFF101D19), onSurfaceVariant = Color(0xFF415750),
+            surfaceTint = Emerald
+        )
+    } else if (darkTheme) {
         darkColorScheme(
             primary = Color(0xFF91C7FF),
             onPrimary = Color(0xFF071729),
@@ -1004,7 +1036,7 @@ private fun MainSection(
     settingsContent: @Composable (Modifier) -> Unit
 ) {
     val swipeThreshold = with(LocalDensity.current) { 64.dp.toPx() }
-    val navSurfaceColor = MaterialTheme.colorScheme.surface.copy(alpha=.83f)
+    val navSurfaceColor = MaterialTheme.colorScheme.surface.copy(alpha=if(isDarkTheme) .69f else .62f)
     val navTextColor = MaterialTheme.colorScheme.onSurfaceVariant
     val navSelectedColor = MaterialTheme.colorScheme.primary
     val navSelectionBackground = navSelectedColor.copy(alpha=.15f)
@@ -1043,7 +1075,7 @@ private fun MainSection(
                         }
                         else -> section
                     }
-                    Text(title, fontSize = 27.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(title, fontSize = 27.sp, fontWeight = FontWeight.Bold, color = if(MaterialTheme.colorScheme.primary==Emerald) Emerald else MaterialTheme.colorScheme.onSurface)
                 },
                 navigationIcon = {
                     if (section == "Настройки") IconButton(onClick = { onSection("Профиль") }) {
@@ -1066,7 +1098,7 @@ private fun MainSection(
                     shape = RoundedCornerShape(30.dp),
                     color = navSurfaceColor,
                     contentColor = if (isDarkTheme) Color.White else Color(0xFF4F5963),
-                    shadowElevation = if (isDarkTheme) 10.dp else 6.dp,
+                    shadowElevation = if (isDarkTheme) 5.dp else 3.dp,
                     border = glassEdge()
                 ) {
                     Row(
@@ -1116,8 +1148,8 @@ private fun MainSection(
             label = "main-section-transition"
         ) { targetSection ->
             when (targetSection) {
-                "Чаты" -> ChatList(Modifier.padding(padding), chats, pinnedChatIds, onChat, onTogglePinnedChat)
-                "Контакты" -> PhoneContactsScreen(Modifier.padding(padding))
+                "Чаты" -> ChatList(Modifier, padding, chats, pinnedChatIds, onChat, onTogglePinnedChat)
+                "Контакты" -> PhoneContactsScreen(Modifier.padding(top=padding.calculateTopPadding()), padding.calculateBottomPadding())
                 "Профиль" -> profileContent(Modifier.padding(padding))
                 else -> settingsContent(Modifier.padding(padding))
             }
@@ -1150,7 +1182,8 @@ private fun SettingsScreen(
     val options = listOf(
         AppThemeMode.SYSTEM to ("Как в системе" to "Автоматически подстраиваться под Android"),
         AppThemeMode.LIGHT to ("Светлое стекло" to "Голубой фон и синие акценты"),
-        AppThemeMode.DARK to ("Ночная синь" to "Тёмно-синий фон и белый текст")
+        AppThemeMode.DARK to ("Ночная синь" to "Тёмно-синий фон и белый текст"),
+        AppThemeMode.EMERALD to ("Изумруд" to "Зелёные акценты и тёплый фон")
     )
 
     Column(
@@ -1171,6 +1204,7 @@ private fun SettingsScreen(
                         val sample = when(mode) {
                             AppThemeMode.LIGHT -> listOf(Color.White, Color(0xFF007AFF))
                             AppThemeMode.DARK -> listOf(Color(0xFF111B2B), Color(0xFF91C7FF))
+                            AppThemeMode.EMERALD -> listOf(Color(0xFFD9FDD3),Emerald)
                             AppThemeMode.SYSTEM -> listOf(Color.White,Color(0xFF111B2B))
                         }
                         Box(Modifier.size(34.dp).clip(CircleShape).background(Brush.linearGradient(sample)).border(glassEdge(),CircleShape))
@@ -1427,7 +1461,8 @@ private fun ConnectionOnboardingScreen(
 
 @Composable
 private fun ChatList(
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
+    insets: PaddingValues,
     chats: List<ChatItem>,
     pinnedChatIds: Set<String>,
     onChat: (ChatItem) -> Unit,
@@ -1443,7 +1478,9 @@ private fun ChatList(
             .thenBy { it.index }
     ).map { it.value }
 
-    LazyColumn(modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
+    val top = insets.calculateTopPadding()
+    val bottom = insets.calculateBottomPadding()
+    LazyColumn(modifier.fillMaxSize().scrollEdges(top,bottom), contentPadding = PaddingValues(top=top,bottom=bottom+12.dp)) {
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp),
@@ -2077,7 +2114,7 @@ private fun ConversationScreen(
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
                 
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha=.72f))
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha=.56f))
             )
         },
         bottomBar = {
@@ -2125,7 +2162,7 @@ private fun ConversationScreen(
                 Surface(
                     modifier = Modifier.weight(1f),
                     shape = CircleShape, border = glassEdge(),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha=.78f)
+                    color = MaterialTheme.colorScheme.surface.copy(alpha=.61f)
                 ) {
                     Row(
                         modifier = Modifier.height(48.dp).padding(horizontal = 4.dp),
@@ -2238,7 +2275,10 @@ private fun ConversationScreen(
             }
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        val underHeader = if(isLoadingMessages || messageError.isNotBlank()) 0.dp else padding.calculateTopPadding()
+        val underInput = minOf(padding.calculateBottomPadding(), 80.dp)
+        Column(Modifier.fillMaxSize().padding(top=padding.calculateTopPadding()-underHeader,
+            bottom=padding.calculateBottomPadding()-underInput)) {
         if (isLoadingMessages) {
             Text("Загружаем сообщения…", Modifier.padding(horizontal = 18.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         }
@@ -2247,9 +2287,9 @@ private fun ConversationScreen(
         }
         if (!isLoadingMessages) {
         LazyColumn(
-        Modifier.weight(1f),
+            Modifier.weight(1f).scrollEdges(underHeader,underInput),
             state = messageListState,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(start=14.dp,end=14.dp,top=underHeader+8.dp,bottom=underInput+8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             item {
@@ -2261,7 +2301,8 @@ private fun ConversationScreen(
                 var distance by remember(message.postId) { mutableStateOf(0f) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.mine) Arrangement.End else Arrangement.Start) {
                     val outgoing = message.mine && message.audioFileId == null && message.attachments.isEmpty()
-                    val ink = if(outgoing) Color.White else MaterialTheme.colorScheme.onSurface
+                    val green = MaterialTheme.colorScheme.primary == Emerald
+                    val ink = if(outgoing && !green) Color.White else MaterialTheme.colorScheme.onSurface
                     if(mode=="reactions" && selected?.postId==message.postId) {
                         val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
                         androidx.compose.ui.window.Popup(
@@ -2312,7 +2353,11 @@ private fun ConversationScreen(
                             }
                             .combinedClickable(onLongClickLabel="Действия",onLongClick={choose(message,"menu")},onClickLabel="Реакции",onClick={choose(message,"reactions")}),
                         shape = RoundedCornerShape(21.dp,21.dp,if(message.mine) 5.dp else 21.dp,if(message.mine) 21.dp else 5.dp),
-                        color = if (outgoing) Color(0xFF1859A1) else MaterialTheme.colorScheme.surface,
+                        color = when {
+                            green && message.mine -> Color(0xFFD9FDD3)
+                            outgoing -> Color(0xFF1859A1)
+                            else -> MaterialTheme.colorScheme.surface
+                        },
                         shadowElevation = 1.dp
                     ) {
                         Column(Modifier.widthIn(max = 340.dp).padding(horizontal = 10.dp, vertical = 6.dp)) {
@@ -2619,7 +2664,7 @@ private fun AudioMessageBubble(fileId: String, serverUrl: String, token: String,
 }
 
 @Composable
-private fun PhoneContactsScreen(modifier: Modifier) {
+private fun PhoneContactsScreen(modifier: Modifier, bottom: Dp) {
     val context = LocalContext.current
     var hasPermission by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED)
@@ -2689,20 +2734,34 @@ private fun PhoneContactsScreen(modifier: Modifier) {
                 Text("Разрешить доступ к контактам", Modifier.padding(14.dp), color = MaterialTheme.colorScheme.onSurface)
             }
         } else {
-            OutlinedTextField(
-                value = search,
-                onValueChange = { search = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("Поиск контактов") }
-            )
+            Surface(Modifier.fillMaxWidth(), shape=CircleShape, border=glassEdge(),
+                color=MaterialTheme.colorScheme.surface.copy(alpha=.76f)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Icon(Icons.Default.Search,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                    BasicTextField(
+                        value=search,onValueChange={search=it},singleLine=true,
+                        modifier=Modifier.weight(1f).padding(horizontal=10.dp,vertical=14.dp),
+                        cursorBrush=androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                        textStyle=MaterialTheme.typography.bodyLarge.copy(color=MaterialTheme.colorScheme.onSurface),
+                        decorationBox={ inner ->
+                            Box {
+                                if(search.isEmpty()) Text("Поиск контактов",color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                inner()
+                            }
+                        }
+                    )
+                    if(search.isNotEmpty()) IconButton(onClick={search=""}) {
+                        Icon(Icons.Default.Close,"Очистить поиск",tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             if (loadError.isNotBlank()) Text(loadError, Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.error)
             if (isLoading) Text("Загружаем контакты…", Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else if (loadError.isBlank() && filtered.isEmpty()) {
                 val emptyText = if (contacts.isEmpty()) "В телефонной книге нет контактов с номером телефона" else "Ничего не найдено"
                 Text(emptyText, Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
+            LazyColumn(Modifier.fillMaxSize().scrollEdges(12.dp,bottom), contentPadding = PaddingValues(top=8.dp,bottom=bottom+8.dp)) {
                 items(filtered, key = { it.number }) { contact ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(contact.name.take(1).uppercase(), 46, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.primary)
