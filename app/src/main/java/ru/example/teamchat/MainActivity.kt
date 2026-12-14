@@ -90,6 +90,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.automirrored.filled.Reply
@@ -241,6 +242,57 @@ private fun Modifier.scrollEdges(top: Dp, bottom: Dp): Modifier {
     }
 }
 
+private fun MattermostChannel.peer(me:String):String? =
+    if(type=="D") name.split("__").firstOrNull { it.isNotBlank() && it!=me } else null
+
+private val draftWriter = java.util.concurrent.ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy=true }
+
+private class ChatExtras(private val cache:ChatCache?) {
+    val statuses=androidx.compose.runtime.mutableStateMapOf<String,String>()
+    val typing=androidx.compose.runtime.mutableStateMapOf<String,Long>()
+    val drafts=androidx.compose.runtime.mutableStateMapOf<String,String>()
+    val touched=mutableSetOf<String>()
+    private var ready=false
+    private var pending:java.util.concurrent.ScheduledFuture<*>?=null
+    var socket:okhttp3.WebSocket?=null
+    private var sequence=1
+    private var lastChannel=""
+    private var lastSignal=0L
+    fun restore(values:Map<String,String>) {
+        drafts.putAll(values.filterKeys { it !in touched })
+        ready=true
+        if(touched.isNotEmpty()) persist()
+    }
+    private fun persist() {
+        val copy=drafts.toMap()
+        pending?.cancel(false)
+        pending=draftWriter.schedule({ cache?.saveDrafts(copy) },250,java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+    fun change(id:String,value:String) {
+        touched.add(id)
+        if(value.isEmpty()) drafts.remove(id) else drafts[id]=value
+        if(ready) persist()
+        val now=android.os.SystemClock.elapsedRealtime()
+        if(value.isBlank() || (id==lastChannel && now-lastSignal<3000)) return
+        val data=org.json.JSONObject().put("channel_id",id).put("parent_id","")
+        if(socket?.send(org.json.JSONObject().put("seq",++sequence).put("action","user_typing").put("data",data).toString())==true) {
+            lastChannel=id
+            lastSignal=now
+        }
+    }
+    fun status(chat:ChatItem) = chat.peerId?.let { statuses[it] }
+    fun subtitle(chat:ChatItem):String {
+        if(typing.containsKey(chat.id)) return "Печатает…"
+        return when(status(chat)) {
+            "online" -> "В сети"
+            "away" -> "Отошёл"
+            "dnd" -> "Не беспокоить"
+            "offline" -> "Не в сети"
+            else -> if(chat.isChannel) "Канал" else if(chat.peerId==null) "Чат" else "Личный чат"
+        }
+    }
+}
+
 internal data class ChatItem(
     val id: String,
     val name: String,
@@ -250,6 +302,7 @@ internal data class ChatItem(
     val initials: String,
     val isChannel: Boolean = false,
     val channelId: String? = null,
+    val peerId: String? = null,
     val lastActivityAt: Long = 0L
 )
 
@@ -559,6 +612,10 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
         selectedChat = null
     }
     val cache = remember(serverUrl,sessionToken) { sessionToken?.let { ChatCache(context,it,serverUrl) } }
+    val extras=remember(cache) { ChatExtras(cache) }
+    LaunchedEffect(extras) {
+        extras.restore(withContext(Dispatchers.IO) { cache?.drafts().orEmpty() })
+    }
     val conversations = remember(sessionToken) {
         mutableMapOf<String, androidx.compose.runtime.snapshots.SnapshotStateList<MessageItem>>()
     }
@@ -594,16 +651,46 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
         val changes=kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED)
         var connected=false
         launch {
+            snapshotFlow { serverChats.mapNotNull { it.peerId }.distinct().sorted() to foreground }.collectLatest { (ids,visible) ->
+                if(visible && ids.isNotEmpty()) while(isActive) {
+                    val result=withContext(Dispatchers.IO) { runCatching { api.presence(ids,token) }.getOrNull() }
+                    if(result!=null) extras.statuses.putAll(result)
+                    else if(!connected) extras.statuses.clear()
+                    delay(if(connected) 60000L else 20000L)
+                }
+            }
+        }
+        launch {
             var retry=1500L
             while(isActive) {
                 try {
-                    liveChanges(serverUrl,token).collect { id ->
+                    liveChanges(serverUrl,token).collect { event ->
+                        if(event.socket!=null) extras.socket=event.socket
+                        val id=event.channelId
+                        if(event.type=="status_change") {
+                            if(event.user.isNotEmpty()) extras.statuses[event.user]=event.status
+                            return@collect
+                        }
+                        if(event.type=="typing") {
+                            if(id.isNotBlank() && event.user!=userId) {
+                                val stamp=android.os.SystemClock.elapsedRealtime()
+                                extras.typing[id]=stamp
+                                launch {
+                                    delay(5500)
+                                    if(extras.typing[id]==stamp) extras.typing.remove(id)
+                                }
+                            }
+                            return@collect
+                        }
+                        if(event.type=="posted") extras.typing.remove(id)
                         connected=true
                         retry=1500L
                         changes.trySend(id)
                     }
                 } catch(e:Exception) { if(!isActive) return@launch }
                 connected=false
+                extras.socket=null
+                extras.typing.clear()
                 delay(retry)
                 retry=(retry*2).coerceAtMost(60000L)
             }
@@ -628,7 +715,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                 val fresh=withContext(Dispatchers.IO) { runCatching { api.channels(userId,token) }.getOrNull() }
                 fresh?.filter { channel -> serverChats.none { it.id==channel.id } }?.forEach { channel ->
                     val name=channel.displayName.ifBlank { channel.name }
-                    serverChats.add(ChatItem(channel.id,name,"","",0,name.take(2).uppercase(),channel.type=="O" || channel.type=="P",channel.id,channel.lastPostAt))
+                    serverChats.add(ChatItem(channel.id,name,"","",0,name.take(2).uppercase(),channel.type=="O" || channel.type=="P",channel.id,channel.peer(userId),channel.lastPostAt))
                 }
             }
             val known=serverChats.mapNotNull { it.channelId }
@@ -678,7 +765,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                         unread = channel.unreadCount,
                         initials = channel.displayName.take(2).uppercase().ifBlank { "MM" },
                         isChannel = channel.type == "O" || channel.type == "P",
-                        channelId = channel.id,
+                        channelId = channel.id, peerId = channel.peer(user.id),
                         lastActivityAt = latest?.createAt ?: channel.lastPostAt
                     )
                 }
@@ -742,7 +829,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                             unread = channel.unreadCount,
                             initials = channel.displayName.take(2).uppercase().ifBlank { "MM" },
                             isChannel = channel.type == "O" || channel.type == "P",
-                            channelId = channel.id,
+                            channelId = channel.id, peerId = channel.peer(user.id),
                             lastActivityAt = latest?.createAt ?: channel.lastPostAt
                         )
                     }
@@ -908,7 +995,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
             ConversationScreen(
                 chat = chat,
                 messages = messages,
-                cache = cache, refresh = refresh,
+                cache = cache, refresh = refresh, extras = extras,
                 onBack = { selectedChat = null },
                 serverUrl = serverUrl,
                 sessionToken = sessionToken,
@@ -949,7 +1036,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                 settingsPage = settingsPage,
                 onSection = { selectedSection = it },
                 onChat = openChat,
-                chats = serverChats,
+                chats = serverChats, extras = extras,
                 pinnedChatIds = pinnedChatIds,
                 onTogglePinnedChat = togglePinnedChat,
                 isDarkTheme = darkTheme,
@@ -1029,6 +1116,7 @@ private fun MainSection(
     onSection: (String) -> Unit,
     onChat: (ChatItem) -> Unit,
     chats: List<ChatItem>,
+    extras: ChatExtras,
     pinnedChatIds: Set<String>,
     onTogglePinnedChat: (String) -> Unit,
     isDarkTheme: Boolean,
@@ -1154,7 +1242,7 @@ private fun MainSection(
             label = "main-section-transition"
         ) { targetSection ->
             when (targetSection) {
-                "Чаты" -> ChatList(Modifier, padding, chats, pinnedChatIds, onChat, onTogglePinnedChat)
+                "Чаты" -> ChatList(Modifier, padding, chats, extras, pinnedChatIds, onChat, onTogglePinnedChat)
                 "Контакты" -> PhoneContactsScreen(Modifier.padding(top=padding.calculateTopPadding()), padding.calculateBottomPadding())
                 "Профиль" -> profileContent(Modifier.padding(padding))
                 else -> settingsContent(Modifier.padding(padding))
@@ -1470,6 +1558,7 @@ private fun ChatList(
     modifier: Modifier,
     insets: PaddingValues,
     chats: List<ChatItem>,
+    extras: ChatExtras,
     pinnedChatIds: Set<String>,
     onChat: (ChatItem) -> Unit,
     onTogglePinned: (String) -> Unit
@@ -1529,7 +1618,7 @@ private fun ChatList(
             Column {
                 ChatRow(
                     chat = chat,
-                    pinned = chat.id in pinnedChatIds,
+                    extras = extras, pinned = chat.id in pinnedChatIds,
                     onClick = { onChat(chat) },
                     onTogglePinned = { onTogglePinned(chat.id) }
                 )
@@ -1546,13 +1635,23 @@ private fun ChatList(
 }
 
 @Composable
-private fun ChatRow(chat: ChatItem, pinned: Boolean, onClick: () -> Unit, onTogglePinned: () -> Unit) {
+private fun ChatRow(chat: ChatItem, extras: ChatExtras, pinned: Boolean, onClick: () -> Unit, onTogglePinned: () -> Unit) {
     var menuExpanded by remember(chat.id) { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha=.53f)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Avatar(chat.initials, size = 52, color = if (chat.isChannel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer, foreground = if (chat.isChannel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary)
+        Box {
+            Avatar(chat.initials, size = 52, color = if (chat.isChannel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer, foreground = if (chat.isChannel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary)
+            val dot=when(extras.status(chat)) {
+                "online" -> Color(0xFF18B667)
+                "away" -> Color(0xFFECA628)
+                "dnd" -> Color(0xFFD84343)
+                "offline" -> Color(0xFF8794A5)
+                else -> null
+            }
+            if(dot!=null) Box(Modifier.align(Alignment.BottomEnd).size(15.dp).background(dot,CircleShape).border(2.dp,MaterialTheme.colorScheme.surface,CircleShape))
+        }
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1562,7 +1661,9 @@ private fun ChatRow(chat: ChatItem, pinned: Boolean, onClick: () -> Unit, onTogg
             }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(chat.preview, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                val typing=extras.typing.containsKey(chat.id)
+                val unsent=extras.drafts[chat.id]?.takeIf { it.isNotBlank() }
+                Text(if(typing) "Печатает…" else if(unsent!=null) "Черновик: $unsent" else chat.preview, fontSize = 15.sp, color = if(typing || unsent!=null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (chat.unread > 0) {
                     Spacer(Modifier.width(8.dp))
                     Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(chat.unread.toString(), color = MaterialTheme.colorScheme.onPrimary) }
@@ -1591,7 +1692,7 @@ private fun ChatRow(chat: ChatItem, pinned: Boolean, onClick: () -> Unit, onTogg
 private fun ConversationScreen(
     chat: ChatItem,
     messages: MutableList<MessageItem>,
-    cache: ChatCache?, refresh: Long,
+    cache: ChatCache?, refresh: Long, extras: ChatExtras,
     onBack: () -> Unit,
     serverUrl: String,
     sessionToken: String?,
@@ -1601,7 +1702,7 @@ private fun ConversationScreen(
     onLastChanged: (MessageItem?) -> Unit,
     onMessageSent: (MessageItem) -> Unit
 ) {
-    var draft by remember { mutableStateOf("") }
+    val draft = extras.drafts[chat.id].orEmpty()
     var isLoadingMessages by remember(chat.id) { mutableStateOf(chat.channelId != null && messages.isEmpty()) }
     var isSending by remember { mutableStateOf(false) }
     var messageError by remember(chat.id) { mutableStateOf("") }
@@ -1693,10 +1794,12 @@ private fun ConversationScreen(
                         Column {
                             val actions = listOf(
                                 Triple("reply","Ответить",Icons.AutoMirrored.Filled.Reply),
+                                Triple("copy","Копировать",Icons.Default.ContentCopy),
                                 Triple("forward","Переслать",Icons.AutoMirrored.Filled.Forward),
                                 Triple("edit","Изменить",Icons.Default.Edit),
                                 Triple("delete","Удалить",Icons.Default.Delete)
                             ).filter { (key,_,_) -> when(key) {
+                                "copy" -> item.text.isNotBlank() && item.audioFileId==null
                                 "edit" -> item.mine && item.text.isNotBlank() && item.audioFileId==null
                                 "delete" -> item.mine
                                 else -> true
@@ -1704,7 +1807,16 @@ private fun ConversationScreen(
                             actions.forEachIndexed { index,(key,label,icon) ->
                                 if(index>0) HorizontalDivider(Modifier.padding(start=60.dp,end=16.dp),color=colors.onSurface.copy(alpha=.10f))
                                 Row(Modifier.fillMaxWidth().clickable {
-                                    if(key=="reply") { reply=item; close() } else mode=key
+                                    when(key) {
+                                        "copy" -> {
+                                            context.getSystemService(android.content.ClipboardManager::class.java)
+                                                .setPrimaryClip(android.content.ClipData.newPlainText("Сообщение",item.text))
+                                            if(Build.VERSION.SDK_INT<33) android.widget.Toast.makeText(context,"Скопировано",android.widget.Toast.LENGTH_SHORT).show()
+                                            close()
+                                        }
+                                        "reply" -> { reply=item; close() }
+                                        else -> mode=key
+                                    }
                                 }.padding(horizontal=18.dp,vertical=16.dp), verticalAlignment=Alignment.CenterVertically) {
                                     Icon(icon,null,tint=if(key=="delete") colors.error else colors.primary)
                                     Text(label,Modifier.padding(start=18.dp),fontSize=17.sp,color=if(key=="delete") colors.error else colors.onSurface)
@@ -2114,7 +2226,7 @@ private fun ConversationScreen(
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(chat.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                            Text(if(chat.isChannel) "Канал" else "Личный чат", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                            Text(extras.subtitle(chat), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 },
@@ -2148,7 +2260,7 @@ private fun ConversationScreen(
                     ) {
                         items(chatEmojis, key = { it }) { emoji ->
                             Box(
-                                Modifier.fillMaxWidth().clip(CircleShape).clickable { draft += emoji }.padding(vertical = 4.dp),
+                                Modifier.fillMaxWidth().clip(CircleShape).clickable { extras.change(chat.id,draft+emoji) }.padding(vertical = 4.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(emoji, fontSize = 23.sp)
@@ -2184,7 +2296,7 @@ private fun ConversationScreen(
                         } else {
                             BasicTextField(
                                 value = draft,
-                                onValueChange = { draft = it },
+                                onValueChange = { extras.change(chat.id,it) },
                                 modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 12.dp),
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
@@ -2242,7 +2354,7 @@ private fun ConversationScreen(
                                                     if(messages.none { it.postId==message.postId }) messages.add(message)
                                                     onMessageSent(message)
                         if(reply == replyingTo) reply = null
-                                                    draft = ""
+                                                    if(extras.drafts[chat.id]==draft) extras.change(chat.id,"")
                                                     isSending = false
                                                     keyboardController?.hide()
                                                     focusManager.clearFocus()
@@ -2258,7 +2370,7 @@ private fun ConversationScreen(
                                 }
                             } else {
                                 messages.add(MessageItem(textToSend, "сейчас", true))
-                                draft = ""
+                                if(extras.drafts[chat.id]==draft) extras.change(chat.id,"")
                                 keyboardController?.hide()
                                 focusManager.clearFocus()
                             }
