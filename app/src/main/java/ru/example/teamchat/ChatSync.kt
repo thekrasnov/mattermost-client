@@ -99,9 +99,11 @@ internal fun liveChanges(server:String,token:String) = callbackFlow<ChatEvent> {
 
 internal class SessionExpired: IllegalStateException("Сеанс истёк. Войдите заново")
 
+@Volatile internal var visibleChannel:String?=null
+
 @Synchronized
 internal fun notifyOnce(context:Context,user:String,id:String,title:String,count:Int,post:MattermostLatestPost) {
-    if(post.preview.startsWith("Вы: ")) return
+    if(id==visibleChannel || post.preview.startsWith("Вы: ")) return
     val prefs=context.getSharedPreferences("inbox_events",0)
     val key="$user:$id"
     if(prefs.getLong(key,0)>=post.createAt) return
@@ -120,6 +122,7 @@ internal fun scheduleInbox(context:Context) {
 
 internal fun cancelInbox(context:Context) {
     androidx.work.WorkManager.getInstance(context).cancelUniqueWork(INBOX_JOB)
+    androidx.work.WorkManager.getInstance(context).cancelUniqueWork("bolivar-fcm")
     context.getSystemService(android.app.NotificationManager::class.java).cancelAll()
     context.getSharedPreferences("inbox_events",0).edit().clear().apply()
 }
@@ -133,13 +136,16 @@ class InboxWorker(context:Context,params:androidx.work.WorkerParameters):android
         val api=MattermostApi(server)
         return try {
             val user=home.user.id
-            val counts=api.unreadCounts(user,home.chats.map { it.id },token)
-            val changed=home.chats.filter { (counts[it.id] ?: 0)>0 }
+            val requested=inputData.getString("pushChannel")
+            val chats=if(requested==null) home.chats else home.chats.filter { it.id==requested }
+            if(chats.isEmpty()) return Result.success()
+            val counts=api.unreadCounts(user,chats.map { it.id },token)
+            val changed=chats.filter { (counts[it.id] ?: 0)>0 }
             val latest=api.latestPosts(changed.map { it.id },user,token)
             if(isStopped || store.readToken()!=token || store.serverUrl!=server) return Result.success()
             for(chat in changed) {
                 val post=latest[chat.id] ?: continue
-                if(post.createAt>chat.lastActivityAt) notifyOnce(applicationContext,user,chat.id,chat.name,counts.getValue(chat.id),post)
+                if(requested!=null || post.createAt>chat.lastActivityAt) notifyOnce(applicationContext,user,chat.id,chat.name,counts.getValue(chat.id),post)
             }
             Result.success()
         } catch(e:Exception) { Result.retry() }
