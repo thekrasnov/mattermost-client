@@ -1,6 +1,13 @@
 plugins {
+    id("com.google.gms.google-services") version "4.4.3" apply false
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Do not enable FCM until our Mattermost proxy is configured.
+if (providers.gradleProperty("bolivarPush").orNull == "true") {
+    require(file("google-services.json").isFile) { "Missing Bolivar Firebase config" }
+    apply(plugin = "com.google.gms.google-services")
 }
 
 android {
@@ -11,8 +18,8 @@ android {
         applicationId = "ru.example.teamchat"
         minSdk = 26
         targetSdk = 37
-        versionCode = 18
-        versionName = "0.6.12"
+        versionCode = 19
+        versionName = "0.6.13"
     }
 
     signingConfigs {
@@ -40,6 +47,10 @@ android {
 }
 
 dependencies {
+    for (module in listOf("camera-camera2","camera-lifecycle","camera-video","camera-view")) {
+        implementation("androidx.camera:$module:1.4.2")
+    }
+    implementation("com.google.firebase:firebase-messaging:24.1.2")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.code.gson:gson:2.13.2")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
