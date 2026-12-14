@@ -1036,10 +1036,14 @@ private fun MainSection(
     settingsContent: @Composable (Modifier) -> Unit
 ) {
     val swipeThreshold = with(LocalDensity.current) { 64.dp.toPx() }
-    val navSurfaceColor = MaterialTheme.colorScheme.background.copy(alpha=if(isDarkTheme) .52f else .26f)
-    val navTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val navSelectedColor = MaterialTheme.colorScheme.primary
-    val navSelectionBackground = navSelectedColor.copy(alpha=.15f)
+    val navSurfaceColor = MaterialTheme.colorScheme.background.copy(alpha = if (isDarkTheme) .72f else .54f)
+    val navTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .92f)
+    val navSelectedColor = when {
+        isDarkTheme -> Color(0xFFB7DDFF)
+        MaterialTheme.colorScheme.primary == Emerald -> Color(0xFF00563F)
+        else -> Color(0xFF003F91)
+    }
+    val navSelectionBackground = MaterialTheme.colorScheme.primary.copy(alpha = .12f)
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
@@ -1127,7 +1131,9 @@ private fun MainSection(
                             ) {
                                 Icon(icon, contentDescription = label, tint = if (selected) navSelectedColor else navTextColor, modifier = Modifier.size(19.dp))
                                 Spacer(Modifier.height(2.dp))
-                                Text(label, fontSize = 12.sp, color = if (selected) navSelectedColor else navTextColor, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                                Text(label, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = if (selected) navSelectedColor else navTextColor,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
                             }
                         }
                     }
