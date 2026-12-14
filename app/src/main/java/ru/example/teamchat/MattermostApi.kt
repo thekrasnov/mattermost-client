@@ -125,6 +125,14 @@ internal class GithubReleaseApi {
 internal class MattermostApi(baseUrl: String) {
     private val baseUrl = baseUrl.trimEnd('/')
 
+    fun attachPush(token:String,device:String) {
+        request("PUT","/api/v4/users/sessions/device",token,JSONObject().put("device_id","android_rn:$device"))
+    }
+
+    fun logout(token:String) {
+        request("POST","/api/v4/users/logout",token)
+    }
+
     fun login(login: String, password: String): Pair<String, MattermostUser> {
         val result = request(
             method = "POST",
