@@ -256,6 +256,16 @@ internal class MattermostApi(baseUrl: String) {
         }.sortedByDescending { it.lastPostAt }
     }
 
+    fun presence(ids: List<String>, token: String): Map<String,String> = buildMap {
+        for(batch in ids.distinct().chunked(100)) {
+            val result=JSONArray(request("POST","/api/v4/users/status/ids",token,JSONArray(batch)).body)
+            for(i in 0 until result.length()) {
+                val entry=result.getJSONObject(i)
+                put(entry.getString("user_id"),entry.getString("status"))
+            }
+        }
+    }
+
     fun unreadCounts(userId: String, channelIds: List<String>, token: String): Map<String, Int> {
         if (channelIds.isEmpty()) return emptyMap()
         val executor = java.util.concurrent.Executors.newFixedThreadPool(6)
