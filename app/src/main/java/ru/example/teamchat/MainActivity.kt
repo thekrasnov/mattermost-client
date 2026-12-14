@@ -176,6 +176,11 @@ import java.io.File
 import java.util.Locale
 import java.security.MessageDigest
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -273,7 +278,7 @@ private val chatEmojis = listOf(
     "✅", "❌", "⚠️", "💯", "💬", "💡", "☕", "🍕", "🍔", "🍟", "🍰", "🍫", "⚽", "🏆", "🚗", "✈️"
 )
 
-private fun postNewMessageNotification(context: android.content.Context, channelId: String, title: String, newCount: Int, preview: String? = null) {
+internal fun postNewMessageNotification(context: android.content.Context, channelId: String, title: String, newCount: Int, preview: String? = null) {
     if (Build.VERSION.SDK_INT >= 33 &&
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
     ) return
@@ -293,6 +298,7 @@ private fun postNewMessageNotification(context: android.content.Context, channel
         .setContentTitle(title)
         .setContentText(preview?.takeIf { it.isNotBlank() } ?: if (newCount == 1) "Новое сообщение" else "Новых сообщений: $newCount")
         .setNumber(newCount)
+        .setVisibility(Notification.VISIBILITY_PRIVATE)
         .setCategory(Notification.CATEGORY_MESSAGE)
         .setAutoCancel(true)
         .setContentIntent(pendingIntent)
@@ -520,15 +526,25 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
     BackHandler(enabled = selectedChat != null) {
         selectedChat = null
     }
-    val conversations = remember {
-        mutableMapOf(
-            "alex" to mutableStateListOf(
-                MessageItem("Привет! Как тебе новый интерфейс?", "22:12", false),
-                MessageItem("Выглядит хорошо. Можно добавить отправку файлов.", "22:15", true, read = true),
-                MessageItem("Техническое задание.pdf · 2,4 МБ", "22:18", false),
-                MessageItem("Отлично, посмотрю сегодня.", "22:20", true, read = true)
-            )
-        )
+    val cache = remember(serverUrl,sessionToken) { sessionToken?.let { ChatCache(context,it,serverUrl) } }
+    val conversations = remember(sessionToken) {
+        mutableMapOf<String, androidx.compose.runtime.snapshots.SnapshotStateList<MessageItem>>()
+    }
+    var refresh by remember { mutableStateOf(0L) }
+    var foreground by remember { mutableStateOf(view.hasWindowFocus()) }
+    DisposableEffect(view) {
+        val observer = view.viewTreeObserver
+        val listener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { foreground=it }
+        observer.addOnWindowFocusChangeListener(listener)
+        onDispose { if(observer.isAlive) observer.removeOnWindowFocusChangeListener(listener) }
+    }
+    LaunchedEffect(cache,currentUser?.id) {
+        val storage=cache ?: return@LaunchedEffect
+        val user=currentUser ?: return@LaunchedEffect
+        scheduleInbox(context)
+        snapshotFlow { SavedHome(currentUser ?: user,serverChats.toList()) }.collectLatest { home ->
+            withContext(Dispatchers.IO) { storage.saveHome(home) }
+        }
     }
 
     LaunchedEffect(currentUser?.id) {
@@ -542,38 +558,64 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
     LaunchedEffect(sessionToken, currentUser?.id) {
         val token = sessionToken ?: return@LaunchedEffect
         val userId = currentUser?.id ?: return@LaunchedEffect
-        val lastCounts = serverChats.associate { it.id to it.unread }.toMutableMap()
-        while (true) {
-            delay(10_000)
-            val channelIds = serverChats.mapNotNull { it.channelId }
-            if (channelIds.isEmpty()) continue
-            val (freshCounts, latestMessages) = withContext(Dispatchers.IO) {
-                val api = MattermostApi(serverUrl)
-                val counts = api.unreadCounts(userId, channelIds, token)
-                val changed = channelIds.filter { channelId ->
-                    val index = serverChats.indexOfFirst { it.channelId == channelId }
-                    index >= 0 && (counts[channelId] ?: 0) > (lastCounts[channelId] ?: serverChats[index].unread)
-                }
-                counts to api.latestPosts(changed, userId, token)
+        val api=MattermostApi(serverUrl)
+        val changes=kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        var connected=false
+        launch {
+            var retry=1500L
+            while(isActive) {
+                try {
+                    liveChanges(serverUrl,token).collect { id ->
+                        connected=true
+                        retry=1500L
+                        changes.trySend(id)
+                    }
+                } catch(e:Exception) { if(!isActive) return@launch }
+                connected=false
+                delay(retry)
+                retry=(retry*2).coerceAtMost(60000L)
             }
-            freshCounts.forEach { (channelId, unread) ->
-                val index = serverChats.indexOfFirst { it.channelId == channelId }
-                if (index < 0) return@forEach
-                val chat = serverChats[index]
-                val previous = lastCounts[channelId] ?: chat.unread
-                val latest = latestMessages[channelId]
-                if (unread > previous && selectedChat?.channelId != channelId) {
-                    postNewMessageNotification(context, channelId, chat.name, unread - previous, latest?.preview?.removePrefix("Вы: "))
+        }
+        launch {
+            while(isActive) {
+                delay(if(connected) 60000L else 12000L)
+                changes.trySend("*")
+            }
+        }
+        launch { snapshotFlow { foreground }.collect { if(it) changes.trySend("*") } }
+        for(first in changes) {
+            delay(180)
+            val ids=mutableSetOf(first)
+            while(true) ids.add(changes.tryReceive().getOrNull() ?: break)
+            val active=selectedChat?.channelId?.takeIf { foreground }
+            if(active!=null && ("*" in ids || active in ids)) {
+                refresh++
+                context.getSystemService(NotificationManager::class.java).cancel(active.hashCode())
+            }
+            if(ids.any { key -> key!="*" && serverChats.none { it.id==key } }) {
+                val fresh=withContext(Dispatchers.IO) { runCatching { api.channels(userId,token) }.getOrNull() }
+                fresh?.filter { channel -> serverChats.none { it.id==channel.id } }?.forEach { channel ->
+                    val name=channel.displayName.ifBlank { channel.name }
+                    serverChats.add(ChatItem(channel.id,name,"","",0,name.take(2).uppercase(),channel.type=="O" || channel.type=="P",channel.id,channel.lastPostAt))
                 }
-                if (chat.unread != unread || latest != null) {
-                    serverChats[index] = chat.copy(
-                        unread = unread,
-                        preview = latest?.preview ?: chat.preview,
-                        time = latest?.time ?: chat.time,
-                        lastActivityAt = latest?.createAt ?: chat.lastActivityAt
-                    )
+            }
+            val known=serverChats.mapNotNull { it.channelId }
+            val channels=if("*" in ids) known else known.filter { it in ids }
+            val counts=withContext(Dispatchers.IO) { api.unreadCounts(userId,channels,token) }
+            val changed=channels.filter { id -> id in ids || (counts[id] ?: 0) > (serverChats.firstOrNull { it.id==id }?.unread ?: 0) }
+            val latest=withContext(Dispatchers.IO) { api.latestPosts(changed,userId,token) }
+            for((id,count) in counts) {
+                val index=serverChats.indexOfFirst { it.channelId==id }
+                if(index<0) continue
+                val old=serverChats[index]
+                val post=latest[id]
+                val visible=foreground && selectedChat?.channelId==id
+                if(visible && count>0) launch(Dispatchers.IO) { runCatching { api.markChannelViewed(userId,id,token) } }
+                if(!visible && post!=null && count>0 && (count>old.unread || post.createAt>old.lastActivityAt)) {
+                    notifyOnce(context,userId,id,old.name,count,post)
                 }
-                lastCounts[channelId] = unread
+                serverChats[index]=old.copy(unread=if(visible) 0 else count,preview=post?.preview ?: old.preview,
+                    time=post?.time ?: old.time,lastActivityAt=post?.createAt ?: old.lastActivityAt)
             }
         }
     }
@@ -581,6 +623,11 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
     LaunchedEffect(Unit) {
         checkForUpdate()
         val savedToken = sessionToken ?: return@LaunchedEffect
+        val home=withContext(Dispatchers.IO) { cache?.home() }
+        if(home!=null && sessionToken==savedToken) {
+            currentUser=home.user
+            serverChats.addAll(home.chats)
+        }
         isConnecting = true
         connectionStatus = "Подключаемся к Mattermost…"
         networkExecutor.execute {
@@ -605,6 +652,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                 }
                 val avatar = runCatching { decodeAvatar(api.profileImage(user.id, savedToken)) }.getOrNull()
                 mainThreadHandler.post {
+                    if(sessionToken!=savedToken) return@post
                     currentUser = user
                     profileAvatar = avatar
                     serverChats.clear()
@@ -614,7 +662,19 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                 }
             }.onFailure { error ->
                 mainThreadHandler.post {
-                    sessionStore.clear()
+                    if(sessionToken!=savedToken) return@post
+                    if(error !is SessionExpired && home!=null) {
+                        isConnecting=false
+                        connectionStatus="Нет связи. Показаны сохранённые чаты"
+                        return@post
+                    }
+                    if(error is SessionExpired) {
+                        sessionStore.clear()
+                        val expiredCache=cache
+                        networkExecutor.execute { expiredCache?.clear() }
+                        selectedChat=null
+                        cancelInbox(context)
+                    }
                     sessionToken = null
                     currentUser = null
                     serverChats.clear()
@@ -680,7 +740,10 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
     }
 
     val disconnectFromMattermost = {
+        val oldCache=cache
         sessionStore.clear()
+        cancelInbox(context)
+        networkExecutor.execute { oldCache?.clear() }
         sessionToken = null
         currentUser = null
         profileAvatar = null
@@ -775,7 +838,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
     val openChat: (ChatItem) -> Unit = { chat ->
         selectedChat = chat
         val index = serverChats.indexOfFirst { it.id == chat.id }
-        if (index >= 0 && serverChats[index].unread > 0) {
+        if (index >= 0) {
             serverChats[index] = serverChats[index].copy(unread = 0)
             context.getSystemService(NotificationManager::class.java).cancel(chat.channelId?.hashCode() ?: chat.id.hashCode())
         }
@@ -813,6 +876,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
             ConversationScreen(
                 chat = chat,
                 messages = messages,
+                cache = cache, refresh = refresh,
                 onBack = { selectedChat = null },
                 serverUrl = serverUrl,
                 sessionToken = sessionToken,
@@ -1136,7 +1200,7 @@ private fun SettingsScreen(
                     fontWeight = FontWeight.Medium,
                     color = if (notificationsEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                 )
-                Text("Новые сообщения проверяются, пока приложение запущено. Для доставки уведомлений разреши их в Android.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("При подключении сообщения приходят сразу. После закрытия приложения Android проверяет их периодически.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (Build.VERSION.SDK_INT >= 33) {
                         SettingsActionButton("Запросить разрешение", onRequestNotificationPermission, Modifier.fillMaxWidth(), primary = false)
@@ -1484,6 +1548,7 @@ private fun ChatRow(chat: ChatItem, pinned: Boolean, onClick: () -> Unit, onTogg
 private fun ConversationScreen(
     chat: ChatItem,
     messages: MutableList<MessageItem>,
+    cache: ChatCache?, refresh: Long,
     onBack: () -> Unit,
     serverUrl: String,
     sessionToken: String?,
@@ -1607,6 +1672,66 @@ private fun ConversationScreen(
                     Spacer(Modifier.height(16.dp))
                 }
             }
+        } else if(mode=="forward") {
+            val colors=MaterialTheme.colorScheme
+            val sheet=androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded=true)
+            androidx.compose.material3.ModalBottomSheet(
+                onDismissRequest=close,sheetState=sheet,
+                containerColor=colors.surface.copy(alpha=.98f),contentColor=colors.onSurface,
+                shape=RoundedCornerShape(topStart=30.dp,topEnd=30.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().imePadding().padding(horizontal=16.dp,vertical=8.dp),
+                    verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text("Переслать",Modifier.weight(1f),fontSize=24.sp,fontWeight=FontWeight.Bold)
+                        IconButton(onClick=close) { Icon(Icons.Default.Close,"Закрыть") }
+                    }
+                    Surface(shape=RoundedCornerShape(18.dp),color=colors.secondaryContainer,border=glassEdge()) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Icon(Icons.AutoMirrored.Filled.Forward,null,tint=colors.primary)
+                            Text(item.summary(),Modifier.padding(start=10.dp),maxLines=2,overflow=TextOverflow.Ellipsis,color=colors.onSurface)
+                        }
+                    }
+                    val target=destination
+                    if(target==null) {
+                        Row(Modifier.fillMaxWidth().clip(CircleShape).background(colors.surfaceVariant).border(glassEdge(),CircleShape).padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Icon(Icons.Default.Search,null,tint=colors.onSurfaceVariant)
+                            BasicTextField(value=query,onValueChange={query=it},singleLine=true,
+                                modifier=Modifier.weight(1f).padding(12.dp),cursorBrush=androidx.compose.ui.graphics.SolidColor(colors.primary),
+                                textStyle=MaterialTheme.typography.bodyLarge.copy(color=colors.onSurface),
+                                decorationBox={inner -> Box { if(query.isEmpty()) Text("Поиск чатов",color=colors.onSurfaceVariant); inner() } })
+                            if(query.isNotEmpty()) IconButton(onClick={query=""}) { Icon(Icons.Default.Close,"Очистить") }
+                        }
+                    }
+                    val matches=if(target!=null) listOf(target) else targets.filter { it.channelId!=null && it.id!=chat.id && it.name.contains(query.trim(),true) }.sortedByDescending { it.lastActivityAt }
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f,fill=false).clip(RoundedCornerShape(22.dp)).background(colors.surfaceVariant.copy(alpha=.55f))) {
+                        if(matches.isEmpty()) this.item { Text("Нет подходящих чатов",Modifier.padding(18.dp)) }
+                        items(matches,key={it.id}) { choice ->
+                            Row(Modifier.fillMaxWidth().clickable { destination=if(target==null) choice else null; keyboardController?.hide() }.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
+                                Avatar(choice.initials,44,colors.secondaryContainer,colors.primary)
+                                Column(Modifier.weight(1f).padding(horizontal=12.dp)) {
+                                    Text(choice.name,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                    Text(if(target!=null) "Изменить получателя" else if(choice.isChannel) "Канал" else "Чат",color=colors.onSurfaceVariant,fontSize=13.sp)
+                                }
+                                Icon(Icons.Default.ChevronRight,null,tint=colors.primary)
+                            }
+                        }
+                    }
+                    if(target!=null) {
+                        androidx.compose.material3.Button(modifier=Modifier.fillMaxWidth().height(52.dp),onClick={  runAction { api,token ->
+                            val sent=api.forwardMessage(item,requireNotNull(target.channelId),token)
+                            return@runAction {
+                                onForwarded(target,sent)
+                                android.widget.Toast.makeText(context,"Переслано в "+target.name,android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }  }) {
+                            Icon(Icons.AutoMirrored.Filled.Send,null)
+                            Text("Переслать",Modifier.padding(start=10.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+            }
         } else if(mode != "reactions") AlertDialog(
             containerColor=MaterialTheme.colorScheme.surface,
             shape=RoundedCornerShape(26.dp),
@@ -1622,19 +1747,6 @@ private fun ConversationScreen(
                     when(mode) {
                         "edit" -> OutlinedTextField(value,{value=it},maxLines=6)
                         "delete" -> Text("Сообщение будет удалено для всех участников.")
-                        "forward" -> {
-                            val target = destination
-                            if(target==null) {
-                                OutlinedTextField(query,{query=it},singleLine=true,placeholder={Text("Поиск чатов")})
-                                LazyColumn(Modifier.height(210.dp)) {
-                                    val matches = targets.filter { it.channelId!=null && it.id!=chat.id && it.name.contains(query,true) }
-                                    if(matches.isEmpty()) this.item { Text("Нет подходящих чатов",Modifier.padding(vertical=16.dp)) }
-                                    items(matches) { choice ->
-                                        Text(choice.name,Modifier.fillMaxWidth().clickable { destination=choice }.padding(vertical=14.dp))
-                                    }
-                                }
-                            } else Text("Получатель — "+target.name,fontWeight=FontWeight.Bold)
-                        }
                     }
                 }
             },
@@ -1652,15 +1764,6 @@ private fun ConversationScreen(
                             return@runAction { modify(item) { it.copy(text=saved,edited=true) } }
                         }
                     }) { Text("Сохранить") }
-                    "forward" -> destination?.let { target ->
-                        TextButton(onClick={ runAction { api,token ->
-                            val sent=api.forwardMessage(item,requireNotNull(target.channelId),token)
-                            return@runAction {
-                                onForwarded(target,sent)
-                                android.widget.Toast.makeText(context,"Переслано в "+target.name,android.widget.Toast.LENGTH_SHORT).show()
-                            }
-                        } }) { Text("Переслать") }
-                    }
                     else -> Unit
                 }
             }
@@ -1725,7 +1828,7 @@ private fun ConversationScreen(
                     api.createPost(channelId, "", token, ids, replyingTo)
                 }.onSuccess { message ->
                     mainThreadHandler.post {
-                        messages.add(message)
+                        if(messages.none { it.postId==message.postId }) messages.add(message)
                         onMessageSent(message)
                         if(reply == replyingTo) reply = null
                         isUploadingVoice = false
@@ -1795,7 +1898,7 @@ private fun ConversationScreen(
                             api.createPost(channelId, "Голосовое сообщение", token, listOf(fileId), replyingTo)
                         }.onSuccess { message ->
                             mainThreadHandler.post {
-                                messages.add(message)
+                                if(messages.none { it.postId==message.postId }) messages.add(message)
                                 onMessageSent(message)
                         if(reply == replyingTo) reply = null
                                 recordingFile = null
@@ -1827,34 +1930,48 @@ private fun ConversationScreen(
         }
     }
 
-    LaunchedEffect(chat.id, sessionToken) {
+    var cacheReady by remember(chat.id) { mutableStateOf(false) }
+    LaunchedEffect(chat.id,cache) {
+        if(messages.isEmpty()) {
+            val cached=withContext(Dispatchers.IO) { cache?.loadMessages(chat.id).orEmpty() }
+            if(messages.isEmpty() && cached.isNotEmpty()) {
+                messages.addAll(cached)
+                isLoadingMessages=false
+            }
+        }
+        cacheReady=true
+        snapshotFlow { messages.toList() to isLoadingMessages }.collectLatest { (items,loading) ->
+            if(!loading && (items.isNotEmpty() || messageError.isEmpty())) withContext(Dispatchers.IO) { cache?.saveMessages(chat.id,items) }
+        }
+    }
+    LaunchedEffect(chat.id, sessionToken,refresh,cacheReady) {
+        if(!cacheReady) return@LaunchedEffect
         val channelId = chat.channelId ?: return@LaunchedEffect
         val token = sessionToken ?: return@LaunchedEffect
         val userId = currentUserId ?: return@LaunchedEffect
-        isLoadingMessages = true
-        messageError = ""
-        networkExecutor.execute {
-            runCatching { MattermostApi(serverUrl).posts(channelId, userId, token, trackReadStatus = !chat.isChannel) }
-                .onSuccess { loadedMessages ->
-                    mainThreadHandler.post {
-                        messages.clear()
-                        messages.addAll(loadedMessages)
-                        isLoadingMessages = false
-                    }
-                }
-                .onFailure { error ->
-                    mainThreadHandler.post {
-                        messageError = error.message ?: "Не удалось загрузить сообщения"
-                        isLoadingMessages = false
-                    }
-                }
+        val before=messages.toList()
+        val result=withContext(Dispatchers.IO) {
+            runCatching { MattermostApi(serverUrl).posts(channelId,userId,token,trackReadStatus = !chat.isChannel) }
         }
+        result.onSuccess { loaded ->
+            if(messages.toList()==before) {
+                if(messages!=loaded) { messages.clear(); messages.addAll(loaded) }
+            }
+            if(messageError.startsWith("Нет связи")) messageError=""
+        }.onFailure { error ->
+            if(error is SessionExpired) messageError="Сеанс истёк. Войдите заново"
+            else messageError="Нет связи. Повторяем подключение…"
+        }
+        isLoadingMessages=false
     }
+    var opened by remember(chat.id) { mutableStateOf(false) }
     LaunchedEffect(chat.id, isLoadingMessages, messages.lastOrNull()?.postId) {
         if (!isLoadingMessages && messages.isNotEmpty()) {
             // Open and update directly at the newest message; animating from item 0
             // makes the conversation appear to jump through the entire history.
-            messageListState.scrollToItem(messages.size)
+            val nearEnd=(messageListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0)>=messages.size-2
+            if(!opened || nearEnd || messages.last().mine) messageListState.scrollToItem(messages.size)
+            opened=true
         }
     }
     LaunchedEffect(chat.id, sessionToken, currentUserId) {
@@ -2079,7 +2196,7 @@ private fun ConversationScreen(
                                         runCatching { MattermostApi(serverUrl).createPost(channelId, textToSend, token, reply=replyingTo) }
                                             .onSuccess { message ->
                                                 mainThreadHandler.post {
-                                                    messages.add(message)
+                                                    if(messages.none { it.postId==message.postId }) messages.add(message)
                                                     onMessageSent(message)
                         if(reply == replyingTo) reply = null
                                                     draft = ""
