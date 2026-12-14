@@ -186,6 +186,7 @@ import java.io.File
 import java.util.Locale
 import java.security.MessageDigest
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
@@ -3250,7 +3251,7 @@ private const val ROUND_LIMIT = 16L * 1024 * 1024
 private const val ROUND_PREFIX = "bolivar-round-"
 
 @Composable
-private fun RoundPlayer(file: File, autoPlay: Boolean = false, onReady: (Boolean) -> Unit = {}) {
+private fun RoundPlayer(file: File, diameter: Dp, close: () -> Unit) {
     val context = LocalContext.current
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var playing by remember(file) { mutableStateOf(false) }
@@ -3264,7 +3265,7 @@ private fun RoundPlayer(file: File, autoPlay: Boolean = false, onReady: (Boolean
             playing=false
             failed=true
             ready=false
-            onReady(false)
+
         }
         fun crop() {
             if(player.videoWidth<=0 || player.videoHeight<=0) return
@@ -3292,15 +3293,15 @@ private fun RoundPlayer(file: File, autoPlay: Boolean = false, onReady: (Boolean
         }
         texture.surfaceTexture?.let { attach(it) }
         player.setOnErrorListener { _,_,_ -> fail(); true }
-        player.setOnCompletionListener { playing=false; it.seekTo(0) }
+        player.setOnCompletionListener { playing=false; close() }
         player.setOnPreparedListener {
             if(it.videoWidth<=0 || it.duration !in 1..61000) fail()
             else {
                 crop()
                 it.seekTo(0)
                 ready=true
-                onReady(true)
-                if(autoPlay && owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+
+                if(owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                     it.start()
                     playing=true
                 }
@@ -3321,7 +3322,7 @@ private fun RoundPlayer(file: File, autoPlay: Boolean = false, onReady: (Boolean
             surface?.release()
         }
     }
-    Box(Modifier.size(206.dp).clip(CircleShape).background(Color.Black).clickable(enabled=ready) {
+    Box(Modifier.size(diameter).clip(CircleShape).background(Color.Black).clickable(enabled=ready) {
         if(playing) player.pause() else player.start()
         playing=!playing
     },contentAlignment=Alignment.Center) {
@@ -3332,54 +3333,157 @@ private fun RoundPlayer(file: File, autoPlay: Boolean = false, onReady: (Boolean
     }
 }
 
+private val roundFrames = android.util.LruCache<String, ImageBitmap>(24)
+private val frameSlots = kotlinx.coroutines.sync.Semaphore(2)
+
+// Fetch only the MP4 blocks needed by the decoder. Some proxies ignore Range.
+private class RoundSource(private val directory:File,server:String, private val token:String, private val attachment:MessageAttachment) :
+    android.media.MediaDataSource() {
+    private val url=java.net.URL(server.trimEnd('/')+"/api/v4/files/"+attachment.id)
+    private var start=-1L
+    private var block=ByteArray(0)
+    private var fallback:File?=null
+    private var reader:java.io.RandomAccessFile?=null
+    init {
+        require(attachment.id.matches(Regex("[a-zA-Z0-9]+")) && attachment.size in 1L..ROUND_LIMIT)
+    }
+    override fun getSize()=attachment.size
+    private fun connect(range:String?=null):java.net.HttpURLConnection {
+        val conn=url.openConnection() as java.net.HttpURLConnection
+        conn.instanceFollowRedirects=false
+        conn.connectTimeout=10000
+        conn.readTimeout=20000
+        conn.setRequestProperty("Authorization","Bearer $token")
+        conn.setRequestProperty("Accept-Encoding","identity")
+        if(range!=null) conn.setRequestProperty("Range",range)
+        return conn
+    }
+    private fun copy(conn:java.net.HttpURLConnection,file:File) {
+        conn.inputStream.use { input -> file.outputStream().use { out ->
+            val buf=ByteArray(32768)
+            var total=0L
+            while(true) {
+                val n=input.read(buf)
+                if(n<0) break
+                total+=n
+                check(total<=attachment.size)
+                out.write(buf,0,n)
+            }
+            check(total==attachment.size)
+        } }
+    }
+    fun download(file:File) {
+        val conn=connect()
+        try {
+            check(conn.responseCode==200)
+            copy(conn,file)
+        } finally { conn.disconnect() }
+    }
+    @Synchronized override fun readAt(position:Long,buffer:ByteArray,offset:Int,size:Int):Int {
+        if(size==0) return 0
+        if(position<0 || position>=attachment.size) return -1
+        if(reader==null && (position<start || position>=start+block.size)) {
+            val end=minOf(attachment.size-1,position+262143L)
+            val conn=connect("bytes=$position-$end")
+            try {
+                when(conn.responseCode) {
+                    206 -> {
+                        check(conn.getHeaderField("Content-Range")?.startsWith("bytes $position-")==true)
+                        block=ByteArray((end-position+1).toInt())
+                        java.io.DataInputStream(conn.inputStream).use { it.readFully(block) }
+                        start=position
+                    }
+                    200 -> {
+                        val tmp=File.createTempFile("frame-", ".mp4",directory)
+                        fallback=tmp
+                        copy(conn,tmp)
+                        reader=java.io.RandomAccessFile(tmp,"r")
+                    }
+                    else -> throw java.io.IOException("Video unavailable")
+                }
+            } finally { conn.disconnect() }
+        }
+        reader?.let { it.seek(position); return it.read(buffer,offset,size) }
+        val index=(position-start).toInt()
+        val count=minOf(size,block.size-index)
+        block.copyInto(buffer,offset,index,index+count)
+        return count
+    }
+    @Synchronized override fun close() {
+        reader?.close()
+        fallback?.delete()
+    }
+}
+
 @Composable
 private fun RoundAttachment(attachment: MessageAttachment, server: String, token: String) {
     val context=LocalContext.current
-    var load by remember(attachment.id) { mutableStateOf(false) }
-    var error by remember(attachment.id) { mutableStateOf(false) }
-    var local by remember(attachment.id) { mutableStateOf<File?>(null) }
+    val key=remember(server,token,attachment.id) {
+        java.util.UUID.nameUUIDFromBytes("$server|$token|${attachment.id}".toByteArray()).toString()
+    }
     val dir=remember { File(context.cacheDir,"shared-attachments") }
-    val file=remember(attachment.id) { File(dir,"clip-"+java.util.UUID.randomUUID()+".mp4") }
-    DisposableEffect(file) { onDispose { file.delete() } }
-    LaunchedEffect(load,file) {
-        if(load) {
-            val success=withContext(Dispatchers.IO) {
-                runCatching {
-                    require(attachment.id.matches(Regex("[a-zA-Z0-9]+")))
-                    val url=java.net.URL(server.trimEnd('/')+"/api/v4/files/"+attachment.id)
-                    val conn=url.openConnection() as java.net.HttpURLConnection
-                    try {
-                        conn.instanceFollowRedirects=false
-                        conn.connectTimeout=15000
-                        conn.readTimeout=60000
-                        conn.setRequestProperty("Authorization","Bearer $token")
-                        check(conn.responseCode==200)
+    var frame by remember(key) { mutableStateOf(roundFrames.get(key)) }
+    var open by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(key) {
+        if(frame==null) {
+            delay(180)
+            frame=withContext(Dispatchers.IO) {
+                frameSlots.withPermit {
+                    roundFrames.get(key) ?: runCatching {
                         dir.mkdirs()
-                        conn.inputStream.use { input -> file.outputStream().use { out ->
-                            val buf=ByteArray(32768)
-                            var total=0L
-                            while(true) {
-                                val n=input.read(buf)
-                                if(n<0) break
-                                total+=n
-                                check(total<=ROUND_LIMIT)
-                                out.write(buf,0,n)
-                            }
-                        } }
-                    } finally { conn.disconnect() }
-                }.isSuccess
+                        RoundSource(dir,server,token,attachment).use { source ->
+                            val decoder=android.media.MediaMetadataRetriever()
+                            try {
+                                decoder.setDataSource(source)
+                                decoder.getScaledFrameAtTime(0L,android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC,384,384)
+                                    ?.asImageBitmap()?.also { roundFrames.put(key,it) }
+                            } finally { decoder.release() }
+                        }
+                    }.getOrNull()
+                }
             }
-            if(success) local=file else { error=true; load=false; file.delete() }
         }
     }
-    val source=local
-    if(source!=null) RoundPlayer(source,autoPlay=true)
-    else Box(Modifier.size(206.dp).clip(CircleShape).background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary,Color(0xFF174963))))
-        .clickable(enabled=!load) { load=true },contentAlignment=Alignment.Center) {
-        if(load) CircularProgressIndicator(color=Color.White)
-        else Column(horizontalAlignment=Alignment.CenterHorizontally) {
-            Icon(Icons.Default.Videocam,"Загрузить видеосообщение",Modifier.size(44.dp),tint=Color.White)
-            Text(if(error) "Повторить" else "Видео • "+formatAttachmentSize(attachment.size),color=Color.White,fontSize=13.sp)
+    Box(Modifier.size(124.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+        .clickable(onClickLabel="Открыть видеосообщение") { open=true },contentAlignment=Alignment.Center) {
+        frame?.let { Image(it,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop) }
+        Icon(Icons.Default.PlayArrow,"Смотреть видео",Modifier.size(38.dp)
+            .background(Color.Black.copy(alpha=.42f),CircleShape).padding(7.dp),tint=Color.White)
+    }
+    if(!open) return
+    var attempt by remember(key) { mutableStateOf(0) }
+    var ready by remember(key,attempt) { mutableStateOf(false) }
+    var failed by remember(key,attempt) { mutableStateOf(false) }
+    val file=remember(key,attempt) { File(dir,"clip-"+java.util.UUID.randomUUID()+".mp4") }
+    DisposableEffect(file) { onDispose { file.delete() } }
+    LaunchedEffect(file) {
+        try {
+            ready=withContext(Dispatchers.IO) {
+                runCatching {
+                    dir.mkdirs()
+                    RoundSource(dir,server,token,attachment).use { it.download(file) }
+                }.isSuccess
+            }
+            failed=!ready
+        } finally { if(!ready) file.delete() }
+    }
+    Dialog(onDismissRequest={ open=false },properties=DialogProperties(usePlatformDefaultWidth=false)) {
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha=.52f)).clickable { open=false },
+            contentAlignment=Alignment.Center
+        ) {
+            val diameter=minOf(maxWidth-32.dp,maxHeight-100.dp,380.dp).coerceAtLeast(1.dp)
+            Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                if(ready) RoundPlayer(file,diameter) { open=false }
+                else Box(Modifier.size(diameter).clip(CircleShape).background(Color.Black),contentAlignment=Alignment.Center) {
+                    frame?.let { Image(it,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop,alpha=.6f) }
+                    if(failed) TextButton(onClick={ attempt++ }) { Text("Повторить",color=Color.White) }
+                    else CircularProgressIndicator(color=Color.White)
+                }
+                IconButton(onClick={ open=false },modifier=Modifier.padding(top=16.dp).background(Color.Black.copy(alpha=.45f),CircleShape)) {
+                    Icon(Icons.Default.Close,"Закрыть видео",tint=Color.White)
+                }
+            }
         }
     }
 }
