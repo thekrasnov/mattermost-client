@@ -398,7 +398,7 @@ private fun clearExpiredAttachmentCache(context: android.content.Context) {
     (voiceFiles + sharedFiles).filter { it.lastModified() < cutoff }.forEach { it.delete() }
 }
 
-private fun decodeAvatar(bytes: ByteArray?): ImageBitmap? {
+internal fun decodeAvatar(bytes: ByteArray?): ImageBitmap? {
     if (bytes == null || bytes.isEmpty()) return null
     return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
 }
@@ -1058,6 +1058,13 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
             )
           } else {
             MainSection(
+                stories = {
+                    val storyUser=currentUser
+                    val storyToken=sessionToken
+                    if(storyUser!=null && storyToken!=null) androidx.compose.runtime.key(serverUrl,storyUser.id,storyToken) {
+                        Stories(serverUrl,storyToken,storyUser,profileAvatar,foreground)
+                    }
+                },
                 tabs = tabs,
                 section = selectedSection,
                 settingsPage = settingsPage,
@@ -1143,6 +1150,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainSection(
+    stories: @Composable () -> Unit,
     tabs: List<String>,
     settingsPage: String,
     section: String,
@@ -1275,7 +1283,7 @@ private fun MainSection(
             label = "main-section-transition"
         ) { targetSection ->
             when (targetSection) {
-                "Чаты" -> ChatList(Modifier, padding, chats, extras, pinnedChatIds, onChat, onTogglePinnedChat)
+                "Чаты" -> ChatList(stories,Modifier, padding, chats, extras, pinnedChatIds, onChat, onTogglePinnedChat)
                 "Контакты" -> PhoneContactsScreen(Modifier.padding(top=padding.calculateTopPadding()), padding.calculateBottomPadding())
                 "Профиль" -> profileContent(Modifier.padding(padding))
                 else -> settingsContent(Modifier.padding(padding))
@@ -1608,6 +1616,7 @@ private fun ConnectionOnboardingScreen(
 
 @Composable
 private fun ChatList(
+    stories: @Composable () -> Unit,
     modifier: Modifier,
     insets: PaddingValues,
     chats: List<ChatItem>,
@@ -1629,6 +1638,7 @@ private fun ChatList(
     val top = insets.calculateTopPadding()
     val bottom = insets.calculateBottomPadding()
     LazyColumn(modifier.fillMaxSize().scrollEdges(top,bottom), contentPadding = PaddingValues(top=top,bottom=bottom+12.dp)) {
+        item(key="stories") { stories() }
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp),
@@ -3150,7 +3160,7 @@ private fun ProfileScreen(
 }
 
 @Composable
-private fun ProfileAvatar(initials: String, image: ImageBitmap?, size: Int) {
+internal fun ProfileAvatar(initials: String, image: ImageBitmap?, size: Int) {
     if (image == null) {
         Avatar(initials, size, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.primary)
     } else {
