@@ -1,0 +1,137 @@
+package ru.example.teamchat
+
+import android.content.Context
+import android.util.AtomicFile
+import com.google.gson.Gson
+import java.io.File
+import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.channels.Channel
+import okhttp3.*
+import org.json.JSONObject
+
+internal data class SavedHome(val user: MattermostUser, val chats: List<ChatItem>)
+
+internal class ChatCache(context: Context, token: String, server: String) {
+    private val store = MattermostSessionStore(context)
+    private val root = File(context.noBackupFilesDir,"chat-v1")
+    private val scope = hash(server+"|"+token)
+    private val dir = File(root,scope)
+    private val gson = Gson()
+    private fun hash(value:String) = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
+    private fun file(name:String) = AtomicFile(File(dir,hash(name)))
+    private fun save(name:String, data:Any) = synchronized(lock) {
+        runCatching {
+            if(hash(store.serverUrl+"|"+(store.readToken() ?: return@runCatching)) != scope) return@runCatching
+            dir.mkdirs()
+            val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE,store.secretKey())
+            cipher.updateAAD((scope+name).toByteArray())
+            val bytes=cipher.iv+cipher.doFinal(gson.toJson(data).toByteArray())
+            val destination=file(name)
+            val out=destination.startWrite()
+            try { out.write(bytes); destination.finishWrite(out) }
+            catch(e:Exception) { destination.failWrite(out); throw e }
+        }
+        Unit
+    }
+    private fun <T> read(name:String,type:Class<T>):T? = synchronized(lock) {
+        runCatching {
+            val bytes=file(name).readFully()
+            val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE,store.secretKey(),GCMParameterSpec(128,bytes,0,12))
+            cipher.updateAAD((scope+name).toByteArray())
+            gson.fromJson(String(cipher.doFinal(bytes,12,bytes.size-12),Charsets.UTF_8),type)
+        }.getOrNull()
+    }
+    fun home() = read("home",SavedHome::class.java)
+    fun saveHome(value:SavedHome) = save("home",value)
+    fun loadMessages(id:String) = read("chat:"+id,Array<MessageItem>::class.java)?.toList().orEmpty()
+    fun saveMessages(id:String,items:List<MessageItem>) = save("chat:"+id,items.takeLast(60))
+    fun clear() = synchronized(lock) { dir.deleteRecursively() }
+    companion object { private val lock=Any() }
+}
+
+private val socketClient by lazy {
+    OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        .pingInterval(25,TimeUnit.SECONDS).build()
+}
+
+internal fun liveChanges(server:String,token:String) = callbackFlow<String> {
+    require(server.startsWith("https://"))
+    val request=Request.Builder().url(server.trimEnd('/')+"/api/v4/websocket").build()
+    val socket=socketClient.newWebSocket(request,object:WebSocketListener(){
+        override fun onOpen(webSocket: WebSocket,response: Response) {
+            webSocket.send(JSONObject().put("seq",1).put("action","authentication_challenge")
+                .put("data",JSONObject().put("token",token)).toString())
+        }
+        override fun onMessage(webSocket: WebSocket,text:String) {
+            val packet=runCatching { JSONObject(text) }.getOrNull() ?: return
+            if(packet.optString("status")=="FAIL") { channel.close(); return }
+            when(packet.optString("event")) {
+                "hello" -> trySend("*")
+                "posted","post_edited","post_deleted","reaction_added","reaction_removed","channel_viewed","user_added","user_removed" -> {
+                    val id=packet.optJSONObject("broadcast")?.optString("channel_id").orEmpty()
+                    trySend(id.ifBlank { "*" })
+                }
+            }
+        }
+        override fun onClosing(webSocket: WebSocket,code:Int,reason:String) { webSocket.close(1000,null); channel.close() }
+        override fun onFailure(webSocket: WebSocket,t:Throwable,response: Response?) { channel.close() }
+    })
+    awaitClose { socket.cancel() }
+}.buffer(Channel.BUFFERED)
+
+internal class SessionExpired: IllegalStateException("Сеанс истёк. Войдите заново")
+
+@Synchronized
+internal fun notifyOnce(context:Context,user:String,id:String,title:String,count:Int,post:MattermostLatestPost) {
+    if(post.preview.startsWith("Вы: ")) return
+    val prefs=context.getSharedPreferences("inbox_events",0)
+    val key="$user:$id"
+    if(prefs.getLong(key,0)>=post.createAt) return
+    postNewMessageNotification(context,id,title,count,post.preview)
+    prefs.edit().putLong(key,post.createAt).apply()
+}
+
+private const val INBOX_JOB="bolivar_inbox"
+
+internal fun scheduleInbox(context:Context) {
+    val request=androidx.work.PeriodicWorkRequest.Builder(InboxWorker::class.java,15,TimeUnit.MINUTES)
+        .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
+        .build()
+    androidx.work.WorkManager.getInstance(context).enqueueUniquePeriodicWork(INBOX_JOB,androidx.work.ExistingPeriodicWorkPolicy.KEEP,request)
+}
+
+internal fun cancelInbox(context:Context) {
+    androidx.work.WorkManager.getInstance(context).cancelUniqueWork(INBOX_JOB)
+    context.getSystemService(android.app.NotificationManager::class.java).cancelAll()
+    context.getSharedPreferences("inbox_events",0).edit().clear().apply()
+}
+
+class InboxWorker(context:Context,params:androidx.work.WorkerParameters):androidx.work.Worker(context,params) {
+    override fun doWork():Result {
+        val store=MattermostSessionStore(applicationContext)
+        val token=store.readToken() ?: return Result.success()
+        val server=store.serverUrl
+        val home=ChatCache(applicationContext,token,server).home() ?: return Result.success()
+        val api=MattermostApi(server)
+        return try {
+            val user=home.user.id
+            val counts=api.unreadCounts(user,home.chats.map { it.id },token)
+            val changed=home.chats.filter { (counts[it.id] ?: 0)>0 }
+            val latest=api.latestPosts(changed.map { it.id },user,token)
+            if(isStopped || store.readToken()!=token || store.serverUrl!=server) return Result.success()
+            for(chat in changed) {
+                val post=latest[chat.id] ?: continue
+                if(post.createAt>chat.lastActivityAt) notifyOnce(applicationContext,user,chat.id,chat.name,counts.getValue(chat.id),post)
+            }
+            Result.success()
+        } catch(e:Exception) { Result.retry() }
+    }
+}
