@@ -8,3 +8,5 @@ local.properties
 release-keystore.jks
 .signing/
 docs/Точка-остановки.md
+
+**/google-services.json
