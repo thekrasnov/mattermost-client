@@ -36,7 +36,19 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -161,6 +173,40 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+@Composable
+private fun Modifier.waveBackdrop(): Modifier {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.4f
+    val shades = if (dark) listOf(Color(0xFF20333F), Color(0xFF09141C), Color(0xFF103A40))
+        else listOf(Color(0xFFABD6FF), Color(0xFFEAF6FF), Color(0xFFBADBFF))
+    val glow = if (dark) Color(0xFF20F2DC) else Color.White
+    return drawWithCache {
+        val w = size.width
+        val h = size.height
+        val base = Brush.linearGradient(shades)
+        val waves = listOf(.28f, .84f, .91f).map { y ->
+            val edge = Path().apply {
+                moveTo(0f, h*y)
+                cubicTo(w*.44f,h*(y-.18f),w*.58f,h*(y+.12f),w,h*(y-.13f))
+            }
+            val fill = Path().apply { addPath(edge); lineTo(w,h); lineTo(0f,h); close() }
+            val light = Brush.verticalGradient(listOf(glow.copy(alpha=if (dark) .085f else .32f),Color.Transparent), h*(y-.13f),h*(y+.13f))
+            Triple(edge,fill,light)
+        }
+        onDrawBehind {
+            drawRect(base)
+            waves.forEach { (edge,fill,light) ->
+                drawPath(fill,light)
+                drawPath(edge,glow.copy(alpha=if(dark) .20f else .64f),style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+            }
+        }
+    }
+}
+
+@Composable
+private fun glassEdge() = BorderStroke(1.dp, Brush.linearGradient(listOf(
+    Color.White.copy(alpha=.65f), Color.White.copy(alpha=.13f), MaterialTheme.colorScheme.primary.copy(alpha=.32f)
+)))
+
 private enum class AppThemeMode { SYSTEM, LIGHT, DARK }
 
 internal data class ChatItem(
@@ -195,6 +241,7 @@ internal data class MessageItem(
 )
 
 private val networkExecutor = Executors.newSingleThreadExecutor()
+private val updateExecutor = Executors.newSingleThreadExecutor()
 private val mainThreadHandler = Handler(Looper.getMainLooper())
 private const val MESSAGE_NOTIFICATION_CHANNEL = "mattermost_messages"
 private const val DEFAULT_MATTERMOST_URL = "https://chat.bolivar.ru:8443"
@@ -326,27 +373,27 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
     }
     val appColorScheme = if (darkTheme) {
         darkColorScheme(
-            primary = Color(0xFF8BB9E8),
-            onPrimary = Color(0xFF102030),
+            primary = Color(0xFF51EFDC),
+            onPrimary = Color(0xFF042A2B),
             secondary = Color(0xFFAEC9E6),
-            secondaryContainer = Color(0xFF31485F),
-            background = Color(0xFF101820),
-            surface = Color(0xFF18232E),
-            surfaceVariant = Color(0xFF253342),
-            onSurface = Color(0xFFE5EDF5),
-            onSurfaceVariant = Color(0xFFA9B6C3)
+            secondaryContainer = Color(0xFF18484D),
+            background = Color(0xFF0D171F),
+            surface = Color(0xFF192931),
+            surfaceVariant = Color(0xFF233C45),
+            onSurface = Color(0xFFF2FBFF),
+            onSurfaceVariant = Color(0xFFB7CDD4)
         )
     } else {
         lightColorScheme(
-            primary = Color(0xFF557CA9),
+            primary = Color(0xFF0069D9),
             onPrimary = Color.White,
             secondary = Color(0xFF718BAA),
-            secondaryContainer = Color(0xFFE1E9F2),
-            background = Color(0xFFEEF2F6),
-            surface = Color(0xFFF8FAFC),
-            surfaceVariant = Color(0xFFE7ECF2),
-            onSurface = Color(0xFF273444),
-            onSurfaceVariant = Color(0xFF788493)
+            secondaryContainer = Color(0xFFD4E9FF),
+            background = Color(0xFFDCEEFF),
+            surface = Color(0xFFF7FBFF),
+            surfaceVariant = Color(0xFFE6F2FF),
+            onSurface = Color(0xFF0B1B32),
+            onSurfaceVariant = Color(0xFF425874)
         )
     }
     val updateThemeMode: (AppThemeMode) -> Unit = { mode ->
@@ -390,14 +437,21 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
         if (!isCheckingUpdate) {
             isCheckingUpdate = true
             updateStatus = "Проверяем GitHub Releases…"
-            networkExecutor.execute {
+            updateExecutor.execute {
                 runCatching {
                     val release = GithubReleaseApi().latestApk()
                         ?: return@runCatching UpdateCheckResult("В GitHub пока нет опубликованного APK")
+                    @Suppress("DEPRECATION")
+                    val currentVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                    if (release.version.removePrefix("v") == currentVersion) {
+                        return@runCatching UpdateCheckResult("Установлена последняя версия ($currentVersion)")
+                    }
                     val updateDirectory = File(context.cacheDir, "updates").apply { mkdirs() }
                     val safeName = release.name.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "update.apk" }
                     val apkFile = File(updateDirectory, "${release.version}_$safeName").apply {
-                        writeBytes(GithubReleaseApi().downloadApk(release))
+                        writeBytes(GithubReleaseApi().downloadApk(release) { percent ->
+                            mainThreadHandler.post { updateStatus = if(percent<0) "Скачиваем обновление…" else "Скачиваем обновление · $percent%" }
+                        })
                     }
                     val packageManager = context.packageManager
                     val signingFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -445,6 +499,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
             }
         }
     }
+    BackHandler(enabled = selectedSection == "Настройки" && selectedChat == null) { selectedSection = "Профиль" }
     BackHandler(enabled = selectedChat != null) {
         selectedChat = null
     }
@@ -781,6 +836,10 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                         status = profileStatus,
                         onSaveProfile = saveProfile,
                         onUploadAvatar = uploadAvatar,
+                        openSettings = { category ->
+                            context.getSharedPreferences("settings_ui", 0).edit().putString("expanded_category",category).apply()
+                            selectedSection = "Настройки"
+                        },
                         modifier = modifier
                     )
                 },
@@ -850,14 +909,14 @@ private fun MainSection(
     settingsContent: @Composable (Modifier) -> Unit
 ) {
     val swipeThreshold = with(LocalDensity.current) { 64.dp.toPx() }
-    val navSurfaceColor = if (isDarkTheme) Color(0xE6293541) else Color(0xF2F1F3F5)
-    val navTextColor = if (isDarkTheme) Color(0xFFB8C3CE) else Color(0xFF737D87)
-    val navSelectedColor = if (isDarkTheme) Color(0xFF55B7F3) else Color(0xFF58636E)
-    val navSelectionBackground = if (isDarkTheme) Color(0x3355B7F3) else Color(0xFFE2E6EA)
+    val navSurfaceColor = MaterialTheme.colorScheme.surface.copy(alpha=.83f)
+    val navTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val navSelectedColor = MaterialTheme.colorScheme.primary
+    val navSelectionBackground = navSelectedColor.copy(alpha=.15f)
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(section, swipeThreshold) {
+            .waveBackdrop().pointerInput(section, swipeThreshold) {
                 var horizontalDrag = 0f
                 detectHorizontalDragGestures(
                     onHorizontalDrag = { _, dragAmount -> horizontalDrag += dragAmount },
@@ -874,20 +933,19 @@ private fun MainSection(
                     onDragCancel = { horizontalDrag = 0f }
                 )
             },
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets.navigationBars,
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text("ГК Боливар", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(section, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(if (section == "Чаты") "ГК Боливар" else section, fontSize = 27.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                },
+                navigationIcon = {
+                    if (section == "Настройки") IconButton(onClick = { onSection("Профиль") }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад")
                     }
                 },
-                actions = {
-                    IconButton(onClick = {}) { Icon(Icons.Default.Search, "Поиск", tint = MaterialTheme.colorScheme.onSurface) }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
             )
         },
         bottomBar = {
@@ -904,7 +962,7 @@ private fun MainSection(
                     color = navSurfaceColor,
                     contentColor = if (isDarkTheme) Color.White else Color(0xFF4F5963),
                     shadowElevation = if (isDarkTheme) 10.dp else 6.dp,
-                    border = BorderStroke(1.dp, if (isDarkTheme) Color.White.copy(alpha = 0.14f) else Color(0xFFDDE1E5))
+                    border = glassEdge()
                 ) {
                     Row(
                         modifier = Modifier
@@ -916,11 +974,10 @@ private fun MainSection(
                         val items = listOf(
                             Triple("Чаты", Icons.Default.ChatBubbleOutline, ""),
                             Triple("Контакты", Icons.Default.Contacts, ""),
-                            Triple("Профиль", Icons.Default.PersonOutline, ""),
-                            Triple("Настройки", Icons.Default.Settings, "")
+                            Triple("Профиль", Icons.Default.PersonOutline, "")
                         )
                         items.forEach { (label, icon, _) ->
-                            val selected = section == label
+                            val selected = section == label || (section == "Настройки" && label == "Профиль")
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
@@ -992,8 +1049,8 @@ private fun SettingsScreen(
     LaunchedEffect(serverUrl) { address = serverUrl }
     val options = listOf(
         AppThemeMode.SYSTEM to ("Как в системе" to "Автоматически подстраиваться под Android"),
-        AppThemeMode.LIGHT to ("Светлая" to "Всегда использовать светлое оформление"),
-        AppThemeMode.DARK to ("Тёмная" to "Всегда использовать тёмное оформление")
+        AppThemeMode.LIGHT to ("Светлое стекло" to "Голубой фон и синие акценты"),
+        AppThemeMode.DARK to ("Графит" to "Тёмный фон и бирюзовые акценты")
     )
 
     Column(
@@ -1016,6 +1073,13 @@ private fun SettingsScreen(
                             .padding(horizontal = 4.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val sample = when(mode) {
+                            AppThemeMode.LIGHT -> listOf(Color.White, Color(0xFF007AFF))
+                            AppThemeMode.DARK -> listOf(Color(0xFF10232A), Color(0xFF51EFDC))
+                            AppThemeMode.SYSTEM -> listOf(Color.White,Color(0xFF112633))
+                        }
+                        Box(Modifier.size(34.dp).clip(CircleShape).background(Brush.linearGradient(sample)).border(glassEdge(),CircleShape))
+                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(labels.first, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                             Text(labels.second, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1167,7 +1231,7 @@ private fun SettingsAccordion(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surface.copy(alpha=.76f), border = glassEdge(),
         tonalElevation = if (expanded) 2.dp else 0.dp
     ) {
         Column {
@@ -1341,8 +1405,8 @@ private fun ChatList(
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp),
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surface
+                shape = RoundedCornerShape(22.dp), border = glassEdge(),
+                color = MaterialTheme.colorScheme.surface.copy(alpha=.68f)
             ) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1369,9 +1433,9 @@ private fun ChatList(
                     Surface(
                         modifier = Modifier.clip(CircleShape).clickable { filter = label },
                         shape = CircleShape,
-                        color = if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+                        border = glassEdge(), color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.surface.copy(alpha=.55f)
                     ) {
-                        Text(label, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, fontSize = 14.sp)
+                        Text(label, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, fontSize = 14.sp)
                     }
                 }
             }
@@ -1400,7 +1464,7 @@ private fun ChatList(
 private fun ChatRow(chat: ChatItem, pinned: Boolean, onClick: () -> Unit, onTogglePinned: () -> Unit) {
     var menuExpanded by remember(chat.id) { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha=.53f)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Avatar(chat.initials, size = 52, color = if (chat.isChannel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer, foreground = if (chat.isChannel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary)
@@ -1416,7 +1480,7 @@ private fun ChatRow(chat: ChatItem, pinned: Boolean, onClick: () -> Unit, onTogg
                 Text(chat.preview, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (chat.unread > 0) {
                     Spacer(Modifier.width(8.dp))
-                    Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(chat.unread.toString(), color = Color.White) }
+                    Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(chat.unread.toString(), color = MaterialTheme.colorScheme.onPrimary) }
                 }
             }
         }
@@ -1538,8 +1602,19 @@ private fun ConversationScreen(
             }
         }
     }
+    var previews by remember(chat.id) { mutableStateOf<List<Uri>>(emptyList()) }
+    var capture by androidx.compose.runtime.saveable.rememberSaveable(chat.id) { mutableStateOf<Uri?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        if(ok) capture?.let { previews = (previews + it).take(5); showAttachmentMenu = true }
+        capture = null
+    }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
-        uploadAttachments(uris)
+        if(uris.isNotEmpty()) {
+            val photos = (previews + uris).distinct()
+            if(photos.size <= 5) previews = photos
+            else android.widget.Toast.makeText(context,"Выберите до пяти фото",android.widget.Toast.LENGTH_SHORT).show()
+            showAttachmentMenu = true
+        }
     }
     val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         uploadAttachments(uris)
@@ -1661,80 +1736,89 @@ private fun ConversationScreen(
         }
     }
     if (showAttachmentMenu) {
-        Dialog(
-            onDismissRequest = { showAttachmentMenu = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+        val dismiss = { showAttachmentMenu = false; previews = emptyList<Uri>() }
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = dismiss,
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha=.96f),
+            shape = RoundedCornerShape(topStart=32.dp,topEnd=32.dp)
         ) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp),
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                shadowElevation = 22.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-            ) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Прикрепить", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Выберите, что отправить", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Surface(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable {
-                            showAttachmentMenu = false
-                            photoPicker.launch("image/*")
-                        },
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.68f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                    ) {
-                        Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Icon(Icons.Default.InsertPhoto, null, tint = MaterialTheme.colorScheme.primary)
-                            Column {
-                                Text("Фото", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                Text("Выбрать изображение", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=18.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text("Вложения",Modifier.weight(1f),fontSize=24.sp,fontWeight=FontWeight.Bold)
+                    IconButton(onClick=dismiss) { Icon(Icons.Default.Close,"Закрыть") }
+                }
+                previews.chunked(3).forEach { group ->
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        group.forEach { uri ->
+                            var preview by remember(uri) { mutableStateOf<ImageBitmap?>(null) }
+                            LaunchedEffect(uri) {
+                                preview = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val opts = BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                                        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,opts) }
+                                        opts.inJustDecodeBounds=false
+                                        opts.inSampleSize=(maxOf(opts.outWidth,opts.outHeight)/320).coerceAtLeast(1)
+                                        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,opts)?.asImageBitmap() }
+                                    }.getOrNull()
+                                }
+                            }
+                            Box(Modifier.weight(1f).height(104.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.secondaryContainer)) {
+                                preview?.let { Image(it,"Фото",Modifier.fillMaxSize(),contentScale=ContentScale.Crop) }
+                                IconButton(onClick={previews=previews-uri},modifier=Modifier.align(Alignment.TopEnd)) {
+                                    Icon(Icons.Default.Close,"Убрать фото",Modifier.background(Color.Black.copy(alpha=.55f),CircleShape).padding(3.dp),tint=Color.White)
+                                }
                             }
                         }
-                    }
-                    Surface(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable {
-                            showAttachmentMenu = false
-                            documentPicker.launch(arrayOf("*/*"))
-                        },
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.68f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                    ) {
-                        Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Icon(Icons.Default.AttachFile, null, tint = MaterialTheme.colorScheme.primary)
-                            Column {
-                                Text("Файл", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                Text("Выбрать документ или другой файл", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                    TextButton(onClick = { showAttachmentMenu = false }, modifier = Modifier.align(Alignment.End)) {
-                        Text("Отмена", color = MaterialTheme.colorScheme.primary)
                     }
                 }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+                    listOf(Triple("Камера",Icons.Default.PhotoCamera,Color(0xFF178776)),Triple("Фото",Icons.Default.InsertPhoto,Color(0xFF0076EE)),Triple("Файл",Icons.Default.InsertDriveFile,Color(0xFF7950D7))).forEachIndexed { index,(label,icon,tint) ->
+                        if(index==2 && previews.isNotEmpty() || index!=2 && previews.size==5) return@forEachIndexed
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).clickable {
+                            runCatching {
+                                when(index) {
+                                    0 -> {
+                                        val dir = File(context.cacheDir,"shared-attachments").apply { mkdirs() }
+                                        val uri = FileProvider.getUriForFile(context,context.packageName+".files",File.createTempFile("photo_",".jpg",dir))
+                                        capture=uri
+                                        camera.launch(uri)
+                                    }
+                                    1 -> photoPicker.launch("image/*")
+                                    else -> { dismiss(); documentPicker.launch(arrayOf("*/*")) }
+                                }
+                            }.onFailure { android.widget.Toast.makeText(context,"Не удалось открыть: "+label,android.widget.Toast.LENGTH_SHORT).show() }
+                        }.padding(vertical=10.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                            Icon(icon,null,Modifier.size(58.dp).background(Brush.verticalGradient(listOf(tint.copy(alpha=.72f),tint)),CircleShape).border(glassEdge(),CircleShape).padding(15.dp),tint=Color.White)
+                            Spacer(Modifier.height(6.dp))
+                            Text(label,fontSize=14.sp)
+                        }
+                    }
+                }
+                if(previews.isNotEmpty()) androidx.compose.material3.Button(onClick={ uploadAttachments(previews); dismiss() },modifier=Modifier.fillMaxWidth()) { Text("Отправить фото ("+previews.size+")") }
+                Spacer(Modifier.height(12.dp))
             }
         }
     }
     Scaffold(
-        modifier = Modifier.fillMaxSize().imePadding(),
-        containerColor = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxSize().waveBackdrop().imePadding(),
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
+                modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(horizontal=10.dp, vertical=6.dp).clip(CircleShape).border(glassEdge(),CircleShape),
+                windowInsets = WindowInsets(0,0,0,0),
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Avatar(chat.initials, size = 38, color = MaterialTheme.colorScheme.secondaryContainer, foreground = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(chat.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                            Text("в сети", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                            Text(if(chat.isChannel) "Канал" else "Личный чат", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
-                actions = { IconButton(onClick = {}) { Icon(Icons.Default.MoreVert, "Ещё") } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+                
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha=.72f))
             )
         },
         bottomBar = {
@@ -1771,8 +1855,8 @@ private fun ConversationScreen(
             ) {
                 Surface(
                     modifier = Modifier.weight(1f),
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface
+                    shape = CircleShape, border = glassEdge(),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha=.78f)
                 ) {
                     Row(
                         modifier = Modifier.height(48.dp).padding(horizontal = 4.dp),
@@ -1883,7 +1967,7 @@ private fun ConversationScreen(
             }
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.background)) {
+        Column(Modifier.fillMaxSize().padding(padding)) {
         if (isLoadingMessages) {
             Text("Загружаем сообщения…", Modifier.padding(horizontal = 18.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         }
@@ -1904,9 +1988,11 @@ private fun ConversationScreen(
             }
             items(messages) { message ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.mine) Arrangement.End else Arrangement.Start) {
+                    val outgoing = message.mine && message.audioFileId == null && message.attachments.isEmpty()
+                    val ink = if(outgoing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (message.mine) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(21.dp,21.dp,if(message.mine) 5.dp else 21.dp,if(message.mine) 21.dp else 5.dp),
+                        color = if (outgoing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha=.92f),
                         shadowElevation = 1.dp
                     ) {
                         Column(Modifier.widthIn(max = 340.dp).padding(horizontal = 10.dp, vertical = 6.dp)) {
@@ -1916,7 +2002,7 @@ private fun ConversationScreen(
                                     buildAnnotatedString {
                                         append(message.text)
                                         append("  ")
-                                        withStyle(SpanStyle(fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                                        withStyle(SpanStyle(fontSize = 10.sp, color = ink.copy(alpha=.78f))) {
                                             append(message.time)
                                         }
                                         if (message.mine) {
@@ -1924,13 +2010,13 @@ private fun ConversationScreen(
                                             withStyle(SpanStyle(
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (message.read) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = ink
                                             )) {
                                                 append(if (message.read) "✓✓" else "✓")
                                             }
                                         }
                                     },
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = ink,
                                     fontSize = 16.sp,
                                     lineHeight = 21.sp
                                 )
@@ -2171,7 +2257,15 @@ private fun AudioMessageBubble(fileId: String, serverUrl: String, token: String,
                     modifier = Modifier.size(19.dp).align(Alignment.Center)
                 )
             }
-            Text(if (isLoading) "Загрузка…" else "Голосовое", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+            val waveColor = MaterialTheme.colorScheme.primary
+            androidx.compose.foundation.Canvas(Modifier.width(64.dp).height(22.dp)) {
+                repeat(18) { i ->
+                    val x = (i+.5f)*size.width/18
+                    val h = size.height*(.12f+.32f*kotlin.math.abs(kotlin.math.sin(i*1.72f)))
+                    drawLine(waveColor, androidx.compose.ui.geometry.Offset(x,center.y-h), androidx.compose.ui.geometry.Offset(x,center.y+h), 2.dp.toPx(),androidx.compose.ui.graphics.StrokeCap.Round)
+                }
+            }
+            Text(if (isLoading) "Загрузка…" else if(isPlaying) "Играет" else "Голосовое", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
             Text(time, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (mine) {
                 Text(
@@ -2296,6 +2390,7 @@ private fun ProfileScreen(
     status: String,
     onSaveProfile: (String, String) -> Unit,
     onUploadAvatar: (Uri) -> Unit,
+    openSettings: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var firstName by remember(connectedUser?.id) { mutableStateOf(connectedUser?.firstName.orEmpty()) }
@@ -2313,19 +2408,37 @@ private fun ProfileScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         if (connectedUser != null) {
-            ProfileAvatar(connectedUser.displayName.take(2).uppercase(), avatar, 88)
-            Spacer(Modifier.height(8.dp))
-            Surface(
-                Modifier.clip(CircleShape).clickable(enabled = !isSaving) { avatarPicker.launch("image/*") },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.secondaryContainer
-            ) {
-                Text("Изменить фото", Modifier.padding(horizontal = 14.dp, vertical = 7.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            var edit by remember { mutableStateOf(false) }
+            Box(Modifier.clickable(enabled = !isSaving) { avatarPicker.launch("image/*") }) {
+                Box(Modifier.border(2.dp, Color.White.copy(alpha=.65f), CircleShape).padding(4.dp)) {
+                    ProfileAvatar(connectedUser.displayName.take(2).uppercase(), avatar, 128)
+                }
+                Icon(Icons.Default.PhotoCamera,"Изменить фото",Modifier.align(Alignment.BottomEnd).background(MaterialTheme.colorScheme.primary,CircleShape).padding(10.dp), tint=MaterialTheme.colorScheme.onPrimary)
             }
             Spacer(Modifier.height(14.dp))
             Text(connectedUser.displayName, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             Text("@${connectedUser.username}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(22.dp))
+            Surface(Modifier.fillMaxWidth(), shape=RoundedCornerShape(24.dp),border=glassEdge(),color=MaterialTheme.colorScheme.surface.copy(alpha=.72f)) {
+                Column {
+                    listOf(
+                        Triple("Мой профиль", Icons.Default.PersonOutline, "edit"),
+                        Triple("Уведомления", Icons.Default.Notifications, "notifications"),
+                        Triple("Оформление", Icons.Default.Palette, "appearance"),
+                        Triple("Обновления", Icons.Default.SystemUpdate, "updates"),
+                        Triple("Подключение", Icons.Default.Wifi, "connection")
+                    ).forEachIndexed { index, (title,icon,key) ->
+                        if(index>0) HorizontalDivider(Modifier.padding(horizontal=16.dp),color=MaterialTheme.colorScheme.onSurface.copy(alpha=.12f))
+                        Row(Modifier.fillMaxWidth().clickable { if(key=="edit") edit=!edit else openSettings(key) }.padding(horizontal=16.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Icon(icon,null,tint=MaterialTheme.colorScheme.primary)
+                            Text(title,Modifier.weight(1f).padding(start=14.dp),fontSize=16.sp)
+                            Icon(Icons.Default.ChevronRight,null)
+                        }
+                    }
+                }
+            }
+            if(edit) {
+            Spacer(Modifier.height(10.dp))
             Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Личные данные", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
@@ -2358,6 +2471,7 @@ private fun ProfileScreen(
                         )
                     }
                 }
+            }
             }
             if (status.isNotBlank()) {
                 Spacer(Modifier.height(10.dp))
