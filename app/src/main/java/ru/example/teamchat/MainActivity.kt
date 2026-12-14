@@ -225,18 +225,18 @@ private val Emerald = Color(0xFF007454)
 
 @Composable
 private fun Modifier.scrollEdges(top: Dp, bottom: Dp): Modifier {
-    val base = MaterialTheme.colorScheme.background
-    return drawWithCache {
+    return graphicsLayer {
+        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+    }.drawWithCache {
         val t = top.toPx().coerceAtMost(size.height * .45f)
         val b = bottom.toPx().coerceAtMost(size.height * .45f)
-        val clear = base.copy(alpha=0f)
-        val cover = base.copy(alpha=.97f)
-        val upper = if(t>0f) Brush.verticalGradient(0f to cover, .55f to base.copy(alpha=.78f), 1f to clear, startY=0f, endY=t) else null
-        val lower = if(b>0f) Brush.verticalGradient(0f to clear, .45f to base.copy(alpha=.72f), 1f to cover, startY=size.height-b, endY=size.height) else null
+        val upper = if(t>0f) Brush.verticalGradient(0f to Color.Transparent, .55f to Color.Black.copy(alpha=.18f), 1f to Color.Black, startY=0f, endY=t) else null
+        val lower = if(b>0f) Brush.verticalGradient(0f to Color.Black, .45f to Color.Black.copy(alpha=.14f), 1f to Color.Transparent, startY=size.height-b, endY=size.height) else null
         onDrawWithContent {
             drawContent()
-            if(upper!=null) drawRect(upper,size=androidx.compose.ui.geometry.Size(size.width,t))
-            if(lower!=null) drawRect(lower,topLeft=androidx.compose.ui.geometry.Offset(0f,size.height-b),size=androidx.compose.ui.geometry.Size(size.width,b))
+            val mask = androidx.compose.ui.graphics.BlendMode.DstIn
+            if(upper!=null) drawRect(upper,size=androidx.compose.ui.geometry.Size(size.width,t),blendMode=mask)
+            if(lower!=null) drawRect(lower,topLeft=androidx.compose.ui.geometry.Offset(0f,size.height-b),size=androidx.compose.ui.geometry.Size(size.width,b),blendMode=mask)
         }
     }
 }
@@ -1036,7 +1036,7 @@ private fun MainSection(
     settingsContent: @Composable (Modifier) -> Unit
 ) {
     val swipeThreshold = with(LocalDensity.current) { 64.dp.toPx() }
-    val navSurfaceColor = MaterialTheme.colorScheme.surface.copy(alpha=if(isDarkTheme) .69f else .62f)
+    val navSurfaceColor = MaterialTheme.colorScheme.background.copy(alpha=if(isDarkTheme) .52f else .26f)
     val navTextColor = MaterialTheme.colorScheme.onSurfaceVariant
     val navSelectedColor = MaterialTheme.colorScheme.primary
     val navSelectionBackground = navSelectedColor.copy(alpha=.15f)
@@ -1098,7 +1098,7 @@ private fun MainSection(
                     shape = RoundedCornerShape(30.dp),
                     color = navSurfaceColor,
                     contentColor = if (isDarkTheme) Color.White else Color(0xFF4F5963),
-                    shadowElevation = if (isDarkTheme) 5.dp else 3.dp,
+                    shadowElevation = 0.dp,
                     border = glassEdge()
                 ) {
                     Row(
