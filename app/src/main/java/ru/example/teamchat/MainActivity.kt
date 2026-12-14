@@ -88,6 +88,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.automirrored.filled.Reply
+import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
@@ -1511,9 +1515,9 @@ private fun ConversationScreen(
     var mode by remember(chat.id) { mutableStateOf("menu") }
     var busy by remember(chat.id) { mutableStateOf(false) }
     val threshold = with(LocalDensity.current) { 54.dp.toPx() }
-    fun choose(item: MessageItem) {
+    fun choose(item: MessageItem, action: String) {
         if(item.postId.isNotBlank() && !busy) {
-            mode = "menu"
+            mode = action
             selected = item
         }
     }
@@ -1561,37 +1565,61 @@ private fun ConversationScreen(
         var query by remember(item.postId) { mutableStateOf("") }
         var destination by remember(item.postId) { mutableStateOf<ChatItem?>(null) }
         val close: () -> Unit = { selected = null }
-        AlertDialog(
+        if (mode == "menu") {
+            val colors = MaterialTheme.colorScheme
+            androidx.compose.material3.ModalBottomSheet(
+                onDismissRequest = close,
+                containerColor = colors.surface.copy(alpha=.97f),
+                contentColor = colors.onSurface,
+                shape = RoundedCornerShape(topStart=30.dp,topEnd=30.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=8.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text(item.summary(),Modifier.weight(1f).padding(start=12.dp),fontSize=15.sp,
+                            color=colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
+                        IconButton(onClick=close) { Icon(Icons.Default.Close,"Закрыть") }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Surface(shape=RoundedCornerShape(22.dp),color=colors.surfaceVariant.copy(alpha=.78f),
+                        contentColor=colors.onSurface,border=glassEdge()) {
+                        Column {
+                            val actions = listOf(
+                                Triple("reply","Ответить",Icons.AutoMirrored.Filled.Reply),
+                                Triple("forward","Переслать",Icons.AutoMirrored.Filled.Forward),
+                                Triple("edit","Изменить",Icons.Default.Edit),
+                                Triple("delete","Удалить",Icons.Default.Delete)
+                            ).filter { (key,_,_) -> when(key) {
+                                "edit" -> item.mine && item.text.isNotBlank() && item.audioFileId==null
+                                "delete" -> item.mine
+                                else -> true
+                            } }
+                            actions.forEachIndexed { index,(key,label,icon) ->
+                                if(index>0) HorizontalDivider(Modifier.padding(start=60.dp,end=16.dp),color=colors.onSurface.copy(alpha=.10f))
+                                Row(Modifier.fillMaxWidth().clickable {
+                                    if(key=="reply") { reply=item; close() } else mode=key
+                                }.padding(horizontal=18.dp,vertical=16.dp), verticalAlignment=Alignment.CenterVertically) {
+                                    Icon(icon,null,tint=if(key=="delete") colors.error else colors.primary)
+                                    Text(label,Modifier.padding(start=18.dp),fontSize=17.sp,color=if(key=="delete") colors.error else colors.onSurface)
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+        } else if(mode != "reactions") AlertDialog(
+            containerColor=MaterialTheme.colorScheme.surface,
+            shape=RoundedCornerShape(26.dp),
             onDismissRequest = close,
             title = { Text(when(mode) {
                 "edit" -> "Изменить сообщение"
                 "delete" -> "Удалить сообщение?"
-                "forward" -> "Переслать в чат"
-                else -> "Сообщение"
+                else -> "Переслать в чат"
             }) },
             text = {
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     if(mode!="edit") Text(item.summary(),maxLines=3,overflow=TextOverflow.Ellipsis)
                     when(mode) {
-                        "menu" -> {
-                            Row(Modifier.fillMaxWidth()) {
-                                quickEmoji.forEach { (name,symbol) ->
-                                    val mine = currentUserId != null && item.reactions[name]?.contains(currentUserId)==true
-                                    Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).background(if(mine) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent).clickable { react(item,name) },contentAlignment=Alignment.Center) {
-                                        Text(symbol,fontSize=20.sp)
-                                    }
-                                }
-                            }
-                            Column(Modifier.verticalScroll(rememberScrollState())) {
-                                TextButton(onClick={reply=item; close()}) { Text("Ответить") }
-                                TextButton(onClick={mode="forward"}) { Text("Переслать") }
-                                if(item.mine) {
-                                    if(item.text.isNotBlank() && item.audioFileId==null)
-                                        TextButton(onClick={mode="edit"}) { Text("Изменить") }
-                                    TextButton(onClick={mode="delete"}) { Text("Удалить",color=MaterialTheme.colorScheme.error) }
-                                }
-                            }
-                        }
                         "edit" -> OutlinedTextField(value,{value=it},maxLines=6)
                         "delete" -> Text("Сообщение будет удалено для всех участников.")
                         "forward" -> {
@@ -1599,7 +1627,9 @@ private fun ConversationScreen(
                             if(target==null) {
                                 OutlinedTextField(query,{query=it},singleLine=true,placeholder={Text("Поиск чатов")})
                                 LazyColumn(Modifier.height(210.dp)) {
-                                    items(targets.filter { it.channelId!=null && it.id!=chat.id && it.name.contains(query,true) }) { choice ->
+                                    val matches = targets.filter { it.channelId!=null && it.id!=chat.id && it.name.contains(query,true) }
+                                    if(matches.isEmpty()) this.item { Text("Нет подходящих чатов",Modifier.padding(vertical=16.dp)) }
+                                    items(matches) { choice ->
                                         Text(choice.name,Modifier.fillMaxWidth().clickable { destination=choice }.padding(vertical=14.dp))
                                     }
                                 }
@@ -2115,20 +2145,55 @@ private fun ConversationScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.mine) Arrangement.End else Arrangement.Start) {
                     val outgoing = message.mine && message.audioFileId == null && message.attachments.isEmpty()
                     val ink = if(outgoing) Color.White else MaterialTheme.colorScheme.onSurface
+                    if(mode=="reactions" && selected?.postId==message.postId) {
+                        val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
+                        androidx.compose.ui.window.Popup(
+                            popupPositionProvider=object: androidx.compose.ui.window.PopupPositionProvider {
+                                override fun calculatePosition(
+                                    anchorBounds: androidx.compose.ui.unit.IntRect,
+                                    windowSize: androidx.compose.ui.unit.IntSize,
+                                    layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                                    popupContentSize: androidx.compose.ui.unit.IntSize
+                                ): IntOffset {
+                                    val x = if(message.mine) anchorBounds.right-popupContentSize.width else anchorBounds.left
+                                    val above = anchorBounds.top-popupContentSize.height-gap
+                                    val y = if(above>=gap) above else anchorBounds.bottom+gap
+                                    return IntOffset(x.coerceIn(0,(windowSize.width-popupContentSize.width).coerceAtLeast(0)),
+                                        y.coerceIn(0,(windowSize.height-popupContentSize.height).coerceAtLeast(0)))
+                                }
+                            },
+                            onDismissRequest={selected=null},
+                            properties=androidx.compose.ui.window.PopupProperties(focusable=true)
+                        ) {
+                            Surface(shape=CircleShape,color=MaterialTheme.colorScheme.surface,border=glassEdge(),shadowElevation=8.dp) {
+                                Row(Modifier.width(300.dp).padding(6.dp)) {
+                                    quickEmoji.forEach { (name,symbol) ->
+                                        val mine=currentUserId!=null && message.reactions[name]?.contains(currentUserId)==true
+                                        Box(Modifier.weight(1f).height(48.dp).clip(CircleShape)
+                                            .background(if(mine) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                                            .clickable { react(message,name) },contentAlignment=Alignment.Center) {
+                                            Text(symbol,fontSize=24.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Surface(
                         modifier = Modifier.widthIn(max=340.dp)
                             .graphicsLayer { translationX = distance }
                             .pointerInput(message,threshold) {
                                 detectHorizontalDragGestures(
-                                    onHorizontalDrag={ _,dx -> distance=(distance+dx).coerceIn(0f,threshold*1.35f) },
+                                    onHorizontalDrag={ _,dx -> distance=(distance+dx).coerceIn(-threshold*1.35f,threshold*1.35f) },
                                     onDragCancel={distance=0f},
                                     onDragEnd={
                                         if(distance>=threshold && message.postId.isNotBlank()) reply=message
+                                        else if(distance<=-threshold) choose(message,"forward")
                                         distance=0f
                                     }
                                 )
                             }
-                            .combinedClickable(onLongClickLabel="Действия",onLongClick={choose(message)},onClick={keyboardController?.hide()}),
+                            .combinedClickable(onLongClickLabel="Действия",onLongClick={choose(message,"menu")},onClickLabel="Реакции",onClick={choose(message,"reactions")}),
                         shape = RoundedCornerShape(21.dp,21.dp,if(message.mine) 5.dp else 21.dp,if(message.mine) 21.dp else 5.dp),
                         color = if (outgoing) Color(0xFF1859A1) else MaterialTheme.colorScheme.surface,
                         shadowElevation = 1.dp
