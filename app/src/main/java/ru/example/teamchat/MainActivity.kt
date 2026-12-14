@@ -1,6 +1,12 @@
 package ru.example.teamchat
 
 import android.Manifest
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.viewinterop.AndroidView
 import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
@@ -41,6 +47,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.paint
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.PaddingValues
@@ -191,29 +198,32 @@ import kotlinx.coroutines.withContext
 private fun Modifier.waveBackdrop(): Modifier {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.4f
     if (dark || MaterialTheme.colorScheme.primary == Emerald) return background(MaterialTheme.colorScheme.background)
-    val shades = listOf(Color(0xFFABD6FF), Color(0xFFEAF6FF), Color(0xFFBADBFF))
-    val glow = Color.White
-    return drawWithCache {
-        val w = size.width
-        val h = size.height
-        val base = Brush.linearGradient(shades)
-        val waves = listOf(.28f, .84f, .91f).map { y ->
-            val edge = Path().apply {
-                moveTo(0f, h*y)
-                cubicTo(w*.44f,h*(y-.18f),w*.58f,h*(y+.12f),w,h*(y-.13f))
+    val wavesModifier = remember {
+        val shades = listOf(Color(0xFFABD6FF), Color(0xFFEAF6FF), Color(0xFFBADBFF))
+        val glow = Color.White
+        Modifier.drawWithCache {
+            val w = size.width
+            val h = size.height
+            val base = Brush.linearGradient(shades)
+            val waves = listOf(.28f, .84f, .91f).map { y ->
+                val edge = Path().apply {
+                    moveTo(0f, h*y)
+                    cubicTo(w*.44f,h*(y-.18f),w*.58f,h*(y+.12f),w,h*(y-.13f))
+                }
+                val fill = Path().apply { addPath(edge); lineTo(w,h); lineTo(0f,h); close() }
+                val light = Brush.verticalGradient(listOf(glow.copy(alpha=.32f),Color.Transparent), h*(y-.13f),h*(y+.13f))
+                Triple(edge,fill,light)
             }
-            val fill = Path().apply { addPath(edge); lineTo(w,h); lineTo(0f,h); close() }
-            val light = Brush.verticalGradient(listOf(glow.copy(alpha=.32f),Color.Transparent), h*(y-.13f),h*(y+.13f))
-            Triple(edge,fill,light)
-        }
-        onDrawBehind {
-            drawRect(base)
-            waves.forEach { (edge,fill,light) ->
-                drawPath(fill,light)
-                drawPath(edge,glow.copy(alpha=.64f),style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+            onDrawBehind {
+                drawRect(base)
+                waves.forEach { (edge,fill,light) ->
+                    drawPath(fill,light)
+                    drawPath(edge,glow.copy(alpha=.64f),style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                }
             }
         }
     }
+    return then(wavesModifier)
 }
 
 @Composable
@@ -444,6 +454,11 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
     val notificationPrefs = remember { context.getSharedPreferences("teamchat_notifications", 0) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val appearancePrefs = remember { context.getSharedPreferences("teamchat_appearance", 0) }
+    val defaultTabs = listOf("Чаты","Контакты","Профиль")
+    var tabs by remember {
+        val saved = appearancePrefs.getString("tabs", null)?.split("|")
+        mutableStateOf(saved?.takeIf { it.size == 3 && it.containsAll(defaultTabs) } ?: defaultTabs)
+    }
     var themeMode by remember {
         mutableStateOf(
             runCatching { AppThemeMode.valueOf(appearancePrefs.getString("theme_mode", "SYSTEM") ?: "SYSTEM") }
@@ -1032,6 +1047,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
             )
           } else {
             MainSection(
+                tabs = tabs,
                 section = selectedSection,
                 settingsPage = settingsPage,
                 onSection = { selectedSection = it },
@@ -1057,6 +1073,11 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                 },
                 settingsContent = { modifier ->
                     SettingsScreen(
+                        tabs = tabs,
+                        reorder = { order ->
+                            tabs = order
+                            appearancePrefs.edit().putString("tabs",order.joinToString("|")).apply()
+                        },
                         page = settingsPage,
                         themeMode = themeMode,
                         onThemeMode = updateThemeMode,
@@ -1111,6 +1132,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainSection(
+    tabs: List<String>,
     settingsPage: String,
     section: String,
     onSection: (String) -> Unit,
@@ -1135,13 +1157,13 @@ private fun MainSection(
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .waveBackdrop().pointerInput(section, swipeThreshold) {
+            .waveBackdrop().pointerInput(section, swipeThreshold, tabs) {
                 var horizontalDrag = 0f
                 detectHorizontalDragGestures(
                     onHorizontalDrag = { _, dragAmount -> horizontalDrag += dragAmount },
                     onDragEnd = {
                         if (kotlin.math.abs(horizontalDrag) >= swipeThreshold) {
-                            val sections = listOf("Чаты", "Контакты", "Профиль") + if(section == "Настройки") listOf("Настройки") else emptyList()
+                            val sections = tabs + if(section == "Настройки") listOf("Настройки") else emptyList()
                             val currentIndex = sections.indexOf(section).coerceAtLeast(0)
                             val nextIndex = (currentIndex + if (horizontalDrag < 0) 1 else -1)
                                 .coerceIn(sections.indices)
@@ -1205,14 +1227,14 @@ private fun MainSection(
                             Triple("Контакты", Icons.Default.Contacts, ""),
                             Triple("Профиль", Icons.Default.PersonOutline, "")
                         )
-                        items.forEach { (label, icon, _) ->
+                        items.sortedBy { tabs.indexOf(it.first) }.forEach { (label, icon, _) ->
                             val selected = section == label || (section == "Настройки" && label == "Профиль")
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(52.dp)
                                     .clip(RoundedCornerShape(26.dp))
-                                    .background(if (selected) navSelectionBackground else Color.Transparent)
+                                    .background(animateColorAsState(if (selected) navSelectionBackground else Color.Transparent,tween(180),label="tab tint").value)
                                     .clickable { onSection(label) },
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
@@ -1232,7 +1254,7 @@ private fun MainSection(
         AnimatedContent(
             targetState = section,
             transitionSpec = {
-                val sections = listOf("Чаты", "Контакты", "Профиль") + if(section == "Настройки") listOf("Настройки") else emptyList()
+                val sections = tabs + if(section == "Настройки") listOf("Настройки") else emptyList()
                 val direction = if (sections.indexOf(targetState) > sections.indexOf(initialState)) 1 else -1
                 val slideSpec = tween<IntOffset>(durationMillis = 240, easing = FastOutSlowInEasing)
                 val fadeSpec = tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing)
@@ -1253,6 +1275,7 @@ private fun MainSection(
 
 @Composable
 private fun SettingsScreen(
+    tabs: List<String>, reorder: (List<String>) -> Unit,
     page: String,
     themeMode: AppThemeMode,
     onThemeMode: (AppThemeMode) -> Unit,
@@ -1311,6 +1334,25 @@ private fun SettingsScreen(
                     }
                     if (index < options.lastIndex) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    }
+                }
+            }
+        }
+
+        if (page == "appearance") SettingsPanel {
+            Text("Порядок вкладок", fontWeight = FontWeight.SemiBold)
+            tabs.forEachIndexed { index, label ->
+                androidx.compose.runtime.key(label) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, Modifier.weight(1f))
+                        listOf(-1,1).forEach { step ->
+                            IconButton(enabled = index + step in tabs.indices, onClick = {
+                                reorder(tabs.toMutableList().apply { add(index + step, removeAt(index)) })
+                            }) {
+                                Icon(if(step < 0) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                    label + if(step < 0) " раньше" else " позже")
+                            }
+                        }
                     }
                 }
             }
@@ -1718,6 +1760,9 @@ private fun ConversationScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val messageListState = rememberLazyListState()
+    val wallKey = "$serverUrl|$currentUserId|${chat.id}"
+    var choosingWall by remember(wallKey) { mutableStateOf(false) }
+    val backdrop = chatWallpaper(wallKey, choosingWall) { choosingWall = false }
 
     var reply by remember(chat.id) { mutableStateOf<MessageItem?>(null) }
     var selected by remember(chat.id) { mutableStateOf<MessageItem?>(null) }
@@ -2000,6 +2045,7 @@ private fun ConversationScreen(
             }
         }
     }
+    val recordRound = roundRecorder({ uploadAttachments(listOf(it)) }, { messageError = it })
     var previews by remember(chat.id) { mutableStateOf<List<Uri>>(emptyList()) }
     var capture by androidx.compose.runtime.saveable.rememberSaveable(chat.id) { mutableStateOf<Uri?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -2125,7 +2171,8 @@ private fun ConversationScreen(
             // Open and update directly at the newest message; animating from item 0
             // makes the conversation appear to jump through the entire history.
             val nearEnd=(messageListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0)>=messages.size-2
-            if(!opened || nearEnd || messages.last().mine) messageListState.scrollToItem(messages.size)
+            if (!opened || (!nearEnd && messages.last().mine)) messageListState.scrollToItem(messages.size)
+            else if (nearEnd) messageListState.animateScrollToItem(messages.size)
             opened=true
         }
     }
@@ -2186,8 +2233,8 @@ private fun ConversationScreen(
                     }
                 }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
-                    listOf(Triple("Камера",Icons.Default.PhotoCamera,Color(0xFF178776)),Triple("Фото",Icons.Default.InsertPhoto,Color(0xFF0076EE)),Triple("Файл",Icons.Default.InsertDriveFile,Color(0xFF7950D7))).forEachIndexed { index,(label,icon,tint) ->
-                        if(index==2 && previews.isNotEmpty() || index!=2 && previews.size==5) return@forEachIndexed
+                    listOf(Triple("Камера",Icons.Default.PhotoCamera,Color(0xFF178776)),Triple("Фото",Icons.Default.InsertPhoto,Color(0xFF0076EE)),Triple("Файл",Icons.Default.InsertDriveFile,Color(0xFF7950D7)),Triple("Кружок",Icons.Default.Videocam,Color(0xFFCE5468))).forEachIndexed { index,(label,icon,tint) ->
+                        if(index>=2 && previews.isNotEmpty() || index!=2 && previews.size==5) return@forEachIndexed
                         Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).clickable {
                             runCatching {
                                 when(index) {
@@ -2198,6 +2245,7 @@ private fun ConversationScreen(
                                         camera.launch(uri)
                                     }
                                     1 -> photoPicker.launch("image/*")
+                                    3 -> { dismiss(); recordRound() }
                                     else -> { dismiss(); documentPicker.launch(arrayOf("*/*")) }
                                 }
                             }.onFailure { android.widget.Toast.makeText(context,"Не удалось открыть: "+label,android.widget.Toast.LENGTH_SHORT).show() }
@@ -2214,7 +2262,7 @@ private fun ConversationScreen(
         }
     }
     Scaffold(
-        modifier = Modifier.fillMaxSize().waveBackdrop().imePadding(),
+        modifier = Modifier.fillMaxSize().then(backdrop).imePadding(),
         containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
@@ -2231,7 +2279,8 @@ private fun ConversationScreen(
                     }
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
-                
+                actions = { IconButton(onClick = { choosingWall = true }) { Icon(Icons.Default.Wallpaper,"Фон чата") } },
+
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha=.56f))
             )
         },
@@ -2417,7 +2466,15 @@ private fun ConversationScreen(
             }
             itemsIndexed(messages, key={index,item -> item.postId.ifBlank { "local-$index" }}) { _, message ->
                 var distance by remember(message.postId) { mutableStateOf(0f) }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.mine) Arrangement.End else Arrangement.Start) {
+                val pop = remember { androidx.compose.animation.core.Animatable(
+                    if (opened && message.mine && message == messages.lastOrNull() &&
+                        System.currentTimeMillis() - message.createdAt in 0L..3000L) .88f else 1f
+                ) }
+                LaunchedEffect(pop) { if (pop.value < 1f) pop.animateTo(1f,tween(220)) }
+                Row(Modifier.fillMaxWidth().animateItem(
+                    fadeInSpec = tween(210), placementSpec = tween(235, easing = FastOutSlowInEasing),
+                    fadeOutSpec = tween(195)
+                ), horizontalArrangement = if (message.mine) Arrangement.End else Arrangement.Start) {
                     val outgoing = message.mine && message.audioFileId == null && message.attachments.isEmpty()
                     val green = MaterialTheme.colorScheme.primary == Emerald
                     val ink = if(outgoing && !green) Color.White else MaterialTheme.colorScheme.onSurface
@@ -2457,7 +2514,12 @@ private fun ConversationScreen(
                     }
                     Surface(
                         modifier = Modifier.widthIn(max=340.dp)
-                            .graphicsLayer { translationX = distance }
+                            .graphicsLayer {
+                                translationX = distance
+                                scaleX = pop.value
+                                scaleY = pop.value
+                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f,1f)
+                            }
                             .pointerInput(message,threshold) {
                                 detectHorizontalDragGestures(
                                     onHorizontalDrag={ _,dx -> distance=(distance+dx).coerceIn(-threshold*1.35f,threshold*1.35f) },
@@ -2570,6 +2632,10 @@ private fun ConversationScreen(
 
 @Composable
 private fun AttachmentMessageBubble(attachment: MessageAttachment, serverUrl: String, token: String) {
+    if (attachment.name.startsWith(ROUND_PREFIX) && attachment.name.endsWith(".mp4") && attachment.size in 1L..ROUND_LIMIT) {
+        RoundAttachment(attachment,serverUrl,token)
+        return
+    }
     val context = LocalContext.current
     var preview by remember(attachment.id) { mutableStateOf<ImageBitmap?>(null) }
     var isOpening by remember(attachment.id) { mutableStateOf(false) }
@@ -3019,6 +3085,276 @@ private fun Avatar(initials: String, size: Int, color: Color, foreground: Color)
     Surface(shape = CircleShape, color = color, modifier = Modifier.size(size.dp)) {
         Box(contentAlignment = Alignment.Center) {
             Text(initials, color = foreground, fontWeight = FontWeight.SemiBold, fontSize = (size / 3.2f).sp)
+        }
+    }
+}
+
+@Composable
+private fun chatWallpaper(key: String, show: Boolean, dismiss: () -> Unit): Modifier {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("wallpapers", 0) }
+    val id = remember(key) { java.util.UUID.nameUUIDFromBytes(key.toByteArray()).toString() }
+    val file = remember(id) { File(context.noBackupFilesDir,"wall-$id.jpg") }
+    var mode by remember(id) { mutableStateOf(prefs.getString(id,"default")) }
+    var photo by remember(id) { mutableStateOf<ImageBitmap?>(null) }
+    var selected by remember(id) { mutableStateOf<Uri?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { selected = it }
+    fun choose(value: String) {
+        mode = value
+        prefs.edit().putString(id,value).apply()
+        if (value != "photo") { photo = null; file.delete() }
+        dismiss()
+    }
+    LaunchedEffect(id,selected) {
+        val uri = selected
+        if (uri == null) {
+            if (mode == "photo" && photo == null) photo = withContext(Dispatchers.IO) {
+                BitmapFactory.decodeFile(file.path)?.asImageBitmap()
+            }
+        } else {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val resolver = context.contentResolver
+                    val bitmap = if (Build.VERSION.SDK_INT >= 28) {
+                        android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(resolver,uri)) { decoder, info, _ ->
+                            decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                            val max = maxOf(info.size.width,info.size.height)
+                            if(max > 1600) decoder.setTargetSize((info.size.width*1600L/max).toInt().coerceAtLeast(1),
+                                (info.size.height*1600L/max).toInt().coerceAtLeast(1))
+                        }
+                    } else {
+                        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,opts) }
+                        opts.inJustDecodeBounds = false
+                        while (maxOf(opts.outWidth,opts.outHeight)/opts.inSampleSize.coerceAtLeast(1) > 1600)
+                            opts.inSampleSize = opts.inSampleSize.coerceAtLeast(1)*2
+                        requireNotNull(resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,opts) })
+                    }
+                    val tmp = File.createTempFile("wall", ".jpg", context.noBackupFilesDir)
+                    try {
+                        tmp.outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,it)) }
+                        check(tmp.renameTo(file))
+                    } finally { tmp.delete() }
+                    bitmap.asImageBitmap()
+                }.getOrNull()
+            }
+            if (result != null) { photo = result; choose("photo") }
+            else android.widget.Toast.makeText(context,"Не удалось открыть фото",android.widget.Toast.LENGTH_SHORT).show()
+            selected = null
+        }
+    }
+    val base = MaterialTheme.colorScheme.background
+    val presets = listOf("Океан" to Color(0xFF2688D8),"Мята" to Color(0xFF00A486),"Сирень" to Color(0xFF9764CF),"Персик" to Color(0xFFE68849))
+    if (show) AlertDialog(onDismissRequest=dismiss,title={ Text("Фон этого чата") },
+        text={ Column {
+            (listOf("default" to base) + presets).forEach { (name,tint) ->
+                Row(Modifier.fillMaxWidth().clickable { choose(name) }.padding(vertical=10.dp),
+                    verticalAlignment=Alignment.CenterVertically) {
+                    Box(Modifier.size(28.dp).background(tint,CircleShape).border(glassEdge(),CircleShape))
+                    Spacer(Modifier.width(12.dp))
+                    Text(if (name=="default") "Как в теме" else name, Modifier.weight(1f))
+                    if (mode==name) Text("✓",color=MaterialTheme.colorScheme.primary)
+                }
+            }
+        } },
+        dismissButton={ TextButton(onClick=dismiss) { Text("Закрыть") } },
+        confirmButton={ TextButton(onClick={ picker.launch("image/*") }) { Text("Выбрать фото") } })
+    val image = photo
+    if (mode=="photo" && image!=null) return Modifier.paint(
+        androidx.compose.ui.graphics.painter.BitmapPainter(image),sizeToIntrinsics=false,contentScale=ContentScale.Crop
+    ).background(base.copy(alpha=.35f))
+    val tint = presets.firstOrNull { it.first==mode }?.second ?: return Modifier.waveBackdrop()
+    return Modifier.background(base).background(Brush.linearGradient(listOf(tint.copy(alpha=.4f),tint.copy(alpha=.08f),tint.copy(alpha=.28f))))
+}
+
+private const val ROUND_LIMIT = 16L * 1024 * 1024
+private const val ROUND_PREFIX = "bolivar-round-"
+
+@Composable
+private fun roundRecorder(onSend: (Uri) -> Unit, onError: (String) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    var path by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var preview by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    fun discard() {
+        path?.let { File(it).delete() }
+        path = null
+        preview = false
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val file = path?.let { File(it) }
+        when {
+            result.resultCode != Activity.RESULT_OK -> discard()
+            file == null || file.length()==0L -> { discard(); onError("Камера не сохранила видео") }
+            file.length()>ROUND_LIMIT -> { discard(); onError("Видео больше 16 МБ. Запишите ролик короче") }
+            else -> preview = true
+        }
+    }
+    val pending = path
+    if (preview && pending!=null) {
+        var ready by remember(pending) { mutableStateOf(false) }
+        AlertDialog(onDismissRequest={ discard() },title={Text("Видеосообщение")},
+            text={ Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.fillMaxWidth()) {
+                RoundPlayer(File(pending)) { ready = it }
+                Spacer(Modifier.height(10.dp))
+                Text("Получатели смогут скачать полное видео за пределами круга.",fontSize=13.sp)
+            } },
+            dismissButton={TextButton(onClick={ discard() }) { Text("Отмена") }},
+            confirmButton={TextButton(enabled=ready,onClick={
+                onSend(FileProvider.getUriForFile(context,context.packageName+".files",File(pending)))
+                preview=false
+                path=null
+            }) { Text("Отправить") }})
+    }
+    return {
+        runCatching {
+            val dir = File(context.cacheDir,"shared-attachments").apply { mkdirs() }
+            val file = File.createTempFile(ROUND_PREFIX,".mp4",dir)
+            path=file.path
+            val uri = FileProvider.getUriForFile(context,context.packageName+".files",file)
+            camera.launch(Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE).apply {
+                putExtra(android.provider.MediaStore.EXTRA_OUTPUT,uri)
+                putExtra(android.provider.MediaStore.EXTRA_DURATION_LIMIT,60)
+                putExtra(android.provider.MediaStore.EXTRA_SIZE_LIMIT,ROUND_LIMIT)
+                putExtra(android.provider.MediaStore.EXTRA_VIDEO_QUALITY,0)
+                clipData=android.content.ClipData.newRawUri("video",uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            })
+        }.onFailure { discard(); onError("Не удалось запустить видеокамеру") }
+        Unit
+    }
+}
+
+@Composable
+private fun RoundPlayer(file: File, autoPlay: Boolean = false, onReady: (Boolean) -> Unit = {}) {
+    val context = LocalContext.current
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var playing by remember(file) { mutableStateOf(false) }
+    var ready by remember(file) { mutableStateOf(false) }
+    var failed by remember(file) { mutableStateOf(false) }
+    val texture = remember(file,owner) { android.view.TextureView(context) }
+    val player = remember(file,owner) { MediaPlayer() }
+    DisposableEffect(file, owner) {
+        var surface: android.view.Surface? = null
+        fun fail() {
+            playing=false
+            failed=true
+            ready=false
+            onReady(false)
+        }
+        fun crop() {
+            if(player.videoWidth<=0 || player.videoHeight<=0) return
+            val aspect=player.videoWidth.toFloat()/player.videoHeight
+            texture.setTransform(android.graphics.Matrix().apply {
+                setScale(maxOf(1f,aspect),maxOf(1f,1f/aspect),texture.width/2f,texture.height/2f)
+            })
+        }
+        fun attach(t: android.graphics.SurfaceTexture) {
+            surface=android.view.Surface(t)
+            player.setSurface(surface)
+            if (ready) { crop(); player.seekTo(player.currentPosition) }
+        }
+        texture.surfaceTextureListener=object: android.view.TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(t:android.graphics.SurfaceTexture,w:Int,h:Int) { attach(t) }
+            override fun onSurfaceTextureSizeChanged(t:android.graphics.SurfaceTexture,w:Int,h:Int) { if(ready) crop() }
+            override fun onSurfaceTextureUpdated(t:android.graphics.SurfaceTexture) {}
+            override fun onSurfaceTextureDestroyed(t:android.graphics.SurfaceTexture):Boolean {
+                if(playing) { player.pause(); playing=false }
+                player.setSurface(null)
+                surface?.release()
+                surface=null
+                return true
+            }
+        }
+        texture.surfaceTexture?.let { attach(it) }
+        player.setOnErrorListener { _,_,_ -> fail(); true }
+        player.setOnCompletionListener { playing=false; it.seekTo(0) }
+        player.setOnPreparedListener {
+            if(it.videoWidth<=0 || it.duration !in 1..61000) fail()
+            else {
+                crop()
+                it.seekTo(0)
+                ready=true
+                onReady(true)
+                if(autoPlay && owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                    it.start()
+                    playing=true
+                }
+            }
+        }
+        runCatching { player.setDataSource(file.path); player.prepareAsync() }.onFailure { fail() }
+        val observer=androidx.lifecycle.LifecycleEventObserver { _,event ->
+            if(event==androidx.lifecycle.Lifecycle.Event.ON_PAUSE && playing) {
+                player.pause()
+                playing=false
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            texture.surfaceTextureListener=null
+            player.release()
+            surface?.release()
+        }
+    }
+    Box(Modifier.size(206.dp).clip(CircleShape).background(Color.Black).clickable(enabled=ready) {
+        if(playing) player.pause() else player.start()
+        playing=!playing
+    },contentAlignment=Alignment.Center) {
+        AndroidView(factory={ texture },modifier=Modifier.fillMaxSize())
+        if(failed) Text("Видео недоступно\nили дольше 60 с",color=Color.White)
+        else if(!ready) CircularProgressIndicator(color=Color.White)
+        else if(!playing) Icon(Icons.Default.PlayArrow,"Воспроизвести",Modifier.size(52.dp).background(Color.Black.copy(alpha=.45f),CircleShape).padding(10.dp),tint=Color.White)
+    }
+}
+
+@Composable
+private fun RoundAttachment(attachment: MessageAttachment, server: String, token: String) {
+    val context=LocalContext.current
+    var load by remember(attachment.id) { mutableStateOf(false) }
+    var error by remember(attachment.id) { mutableStateOf(false) }
+    var local by remember(attachment.id) { mutableStateOf<File?>(null) }
+    val dir=remember { File(context.cacheDir,"shared-attachments") }
+    val file=remember(attachment.id) { File(dir,"clip-"+java.util.UUID.randomUUID()+".mp4") }
+    DisposableEffect(file) { onDispose { file.delete() } }
+    LaunchedEffect(load,file) {
+        if(load) {
+            val success=withContext(Dispatchers.IO) {
+                runCatching {
+                    require(attachment.id.matches(Regex("[a-zA-Z0-9]+")))
+                    val url=java.net.URL(server.trimEnd('/')+"/api/v4/files/"+attachment.id)
+                    val conn=url.openConnection() as java.net.HttpURLConnection
+                    try {
+                        conn.instanceFollowRedirects=false
+                        conn.connectTimeout=15000
+                        conn.readTimeout=60000
+                        conn.setRequestProperty("Authorization","Bearer $token")
+                        check(conn.responseCode==200)
+                        dir.mkdirs()
+                        conn.inputStream.use { input -> file.outputStream().use { out ->
+                            val buf=ByteArray(32768)
+                            var total=0L
+                            while(true) {
+                                val n=input.read(buf)
+                                if(n<0) break
+                                total+=n
+                                check(total<=ROUND_LIMIT)
+                                out.write(buf,0,n)
+                            }
+                        } }
+                    } finally { conn.disconnect() }
+                }.isSuccess
+            }
+            if(success) local=file else { error=true; load=false; file.delete() }
+        }
+    }
+    val source=local
+    if(source!=null) RoundPlayer(source,autoPlay=true)
+    else Box(Modifier.size(206.dp).clip(CircleShape).background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary,Color(0xFF174963))))
+        .clickable(enabled=!load) { load=true },contentAlignment=Alignment.Center) {
+        if(load) CircularProgressIndicator(color=Color.White)
+        else Column(horizontalAlignment=Alignment.CenterHorizontally) {
+            Icon(Icons.Default.Videocam,"Загрузить видеосообщение",Modifier.size(44.dp),tint=Color.White)
+            Text(if(error) "Повторить" else "Видео • "+formatAttachmentSize(attachment.size),color=Color.White,fontSize=13.sp)
         }
     }
 }
