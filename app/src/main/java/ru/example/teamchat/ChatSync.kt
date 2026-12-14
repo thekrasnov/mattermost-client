@@ -49,6 +49,8 @@ internal class ChatCache(context: Context, token: String, server: String) {
             gson.fromJson(String(cipher.doFinal(bytes,12,bytes.size-12),Charsets.UTF_8),type)
         }.getOrNull()
     }
+    fun drafts() = read("drafts",Drafts::class.java)?.entries.orEmpty()
+    fun saveDrafts(values:Map<String,String>) = save("drafts",Drafts(values))
     fun home() = read("home",SavedHome::class.java)
     fun saveHome(value:SavedHome) = save("home",value)
     fun loadMessages(id:String) = read("chat:"+id,Array<MessageItem>::class.java)?.toList().orEmpty()
@@ -62,7 +64,10 @@ private val socketClient by lazy {
         .pingInterval(25,TimeUnit.SECONDS).build()
 }
 
-internal fun liveChanges(server:String,token:String) = callbackFlow<String> {
+internal data class Drafts(val entries:Map<String,String>)
+internal data class ChatEvent(val channelId:String="", val type:String="", val user:String="",val status:String="",val socket: WebSocket?=null)
+
+internal fun liveChanges(server:String,token:String) = callbackFlow<ChatEvent> {
     require(server.startsWith("https://"))
     val request=Request.Builder().url(server.trimEnd('/')+"/api/v4/websocket").build()
     val socket=socketClient.newWebSocket(request,object:WebSocketListener(){
@@ -72,12 +77,17 @@ internal fun liveChanges(server:String,token:String) = callbackFlow<String> {
         }
         override fun onMessage(webSocket: WebSocket,text:String) {
             val packet=runCatching { JSONObject(text) }.getOrNull() ?: return
-            if(packet.optString("status")=="FAIL") { channel.close(); return }
+            if(packet.optString("status")=="FAIL" && packet.optInt("seq_reply")==1) { channel.close(); return }
             when(packet.optString("event")) {
-                "hello" -> trySend("*")
+                "hello" -> trySend(ChatEvent("*",socket=webSocket))
+                "typing","status_change" -> {
+                    val data=packet.optJSONObject("data") ?: return
+                    val id=packet.optJSONObject("broadcast")?.optString("channel_id").orEmpty().ifBlank { data.optString("channel_id") }
+                    trySend(ChatEvent(id,packet.optString("event"),data.optString("user_id"),data.optString("status")))
+                }
                 "posted","post_edited","post_deleted","reaction_added","reaction_removed","channel_viewed","user_added","user_removed" -> {
                     val id=packet.optJSONObject("broadcast")?.optString("channel_id").orEmpty()
-                    trySend(id.ifBlank { "*" })
+                    trySend(ChatEvent(id.ifBlank { "*" },packet.optString("event")))
                 }
             }
         }
