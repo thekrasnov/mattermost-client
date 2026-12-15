@@ -21,8 +21,8 @@ android {
         applicationId = "ru.example.teamchat"
         minSdk = 26
         targetSdk = 37
-        versionCode = 26
-        versionName = "0.6.20"
+        versionCode = 27
+        versionName = "0.6.21"
     }
 
     signingConfigs {

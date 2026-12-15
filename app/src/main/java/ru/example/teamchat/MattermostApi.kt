@@ -615,6 +615,32 @@ internal class MattermostApi(baseUrl: String) {
             .ifBlank { json.optString("nickname").ifBlank { json.optString("username") } }
     )
 
+    fun bolivar(token:String):String {
+        val teams=JSONArray(request("GET","/api/v4/users/me/teams",token).body)
+        return (0 until teams.length()).map { teams.getJSONObject(it) }
+            .firstOrNull { it.optString("name")=="bolivar" }?.getString("id") ?: error("Нет доступа к команде Боливар")
+    }
+    fun people(token:String,term:String,channel:String?):List<MattermostUser> {
+        val field=if(channel==null) "in_team" else "in_channel"
+        val id=channel ?: bolivar(token)
+        val data=if(term.isBlank()) request("GET","/api/v4/users?$field=$id&per_page=100",token)
+            else request("POST","/api/v4/users/search",token,JSONObject().put("term",term).put(field,id).put("limit",50))
+        val arr=JSONArray(data.body)
+        return (0 until arr.length()).map { parseUser(arr.getJSONObject(it)) }
+    }
+    fun room(token:String,me:String,kind:String,title:String,users:List<MattermostUser>):Pair<ChatItem,List<String>> {
+        val group=kind=="G"
+        val response=if(group) request("POST","/api/v4/channels/group",token,JSONArray(users.map { it.id }+me))
+            else request("POST","/api/v4/channels",token,JSONObject().put("team_id",bolivar(token)).put("type",kind)
+                .put("display_name",title).put("name","bolivar-"+java.util.UUID.randomUUID()))
+        val id=JSONObject(response.body).getString("id")
+        val failed=if(group) emptyList() else users.filter {
+            runCatching { request("POST","/api/v4/channels/$id/members",token,JSONObject().put("user_id",it.id)) }.isFailure
+        }.map { it.displayName }
+        val label=if(group) users.joinToString { it.displayName } else title
+        return ChatItem(id,label,"","",initials=label.take(2).uppercase(),isChannel=!group,channelId=id) to failed
+    }
+
     fun storyChannel(token:String, user:String, join:Boolean=false):String? {
         val teams=JSONArray(request("GET","/api/v4/users/me/teams",token).body)
         val team=(0 until teams.length()).map { teams.getJSONObject(it) }

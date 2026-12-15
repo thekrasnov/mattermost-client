@@ -1,4 +1,5 @@
 package ru.example.teamchat
+import androidx.compose.material.icons.filled.Work
 
 import android.Manifest
 import androidx.compose.material.icons.filled.Videocam
@@ -460,10 +461,10 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
     val notificationPrefs = remember { context.getSharedPreferences("teamchat_notifications", 0) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val appearancePrefs = remember { context.getSharedPreferences("teamchat_appearance", 0) }
-    val defaultTabs = listOf("Чаты","Контакты","Профиль")
+    val defaultTabs = listOf("Чаты","Контакты","Работа","Профиль")
     var tabs by remember {
         val saved = appearancePrefs.getString("tabs", null)?.split("|")
-        mutableStateOf(saved?.takeIf { it.size == 3 && it.containsAll(defaultTabs) } ?: defaultTabs)
+        mutableStateOf(saved?.let { if("Работа" in it) it else it+"Работа" }?.takeIf { it.size == 4 && it.containsAll(defaultTabs) } ?: defaultTabs)
     }
     var themeMode by remember {
         mutableStateOf(
@@ -1074,6 +1075,15 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
             )
           } else {
             MainSection(
+                userKey = serverUrl+"."+currentUser?.id,
+                createRoom = {
+                    val me=currentUser?.id
+                    val auth=sessionToken
+                    if(me!=null && auth!=null) RoomButton(serverUrl,auth,me) { room ->
+                        if(serverChats.none { it.id==room.id }) serverChats.add(room)
+                        openChat(room)
+                    }
+                },
                 contacts = { modifier,bottom ->
                     ContactsScreen(modifier,bottom,serverUrl,sessionToken,currentUser?.id,serverChats) { chat ->
                         if(serverChats.none { it.id==chat.id }) serverChats.add(chat)
@@ -1172,6 +1182,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainSection(
+    userKey:String, createRoom:@Composable ()->Unit,
     contacts: @Composable (Modifier,Dp)->Unit,
     stories: @Composable () -> Unit,
     tabs: List<String>,
@@ -1233,6 +1244,7 @@ private fun MainSection(
                     }
                     Text(title, fontSize = 27.sp, fontWeight = FontWeight.Bold, color = if(MaterialTheme.colorScheme.primary==Emerald) Emerald else MaterialTheme.colorScheme.onSurface)
                 },
+                actions = { if(section=="Чаты" || section=="Работа") createRoom() },
                 navigationIcon = {
                     if (section == "Настройки") IconButton(onClick = { onSection("Профиль") }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад")
@@ -1267,6 +1279,7 @@ private fun MainSection(
                         val items = listOf(
                             Triple("Чаты", Icons.Default.ChatBubbleOutline, ""),
                             Triple("Контакты", Icons.Default.Contacts, ""),
+                            Triple("Работа", androidx.compose.material.icons.Icons.Default.Work, ""),
                             Triple("Профиль", Icons.Default.PersonOutline, "")
                         )
                         items.sortedBy { tabs.indexOf(it.first) }.forEach { (label, icon, _) ->
@@ -1289,7 +1302,7 @@ private fun MainSection(
                                         tint=if(selected) navSelectedColor else navTextColor,modifier=Modifier.size(19.dp))
                                 }
                                 Spacer(Modifier.height(2.dp))
-                                Text(label, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                Text(label, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     color = if (selected) navSelectedColor else navTextColor,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
                             }
@@ -1314,6 +1327,7 @@ private fun MainSection(
             when (targetSection) {
                 "Чаты" -> ChatList(stories,Modifier, padding, chats, extras, pinnedChatIds, onChat, onTogglePinnedChat)
                 "Контакты" -> contacts(Modifier.padding(top=padding.calculateTopPadding()), padding.calculateBottomPadding())
+                "Работа" -> WorkList(Modifier.padding(padding),userKey,chats,onChat)
                 "Профиль" -> profileContent(Modifier.padding(padding))
                 else -> settingsContent(Modifier.padding(padding))
             }
@@ -2401,6 +2415,7 @@ private fun ConversationScreen(
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
                 actions = {
+                    if(chat.peerId!=null && chat.channelId!=null) CallButton(serverUrl,chat.channelId)
                     IconButton(onClick={toolsMenu="search"}) {Icon(Icons.Default.Search,"Поиск в переписке")}
                     IconButton(onClick={toolsMenu="menu"}) {Icon(Icons.Default.MoreVert,"Настройки чата и закреплённые сообщения")}
                 },
@@ -2441,6 +2456,22 @@ private fun ConversationScreen(
                             Text(parent.summary(),maxLines=1,overflow=TextOverflow.Ellipsis,color=MaterialTheme.colorScheme.onSurface)
                         }
                         IconButton(onClick={reply=null}) { Icon(Icons.Default.Close,"Отменить ответ",tint=MaterialTheme.colorScheme.onSurface) }
+                    }
+                }
+                if(sessionToken!=null && chat.channelId!=null) {
+                    Mentions(serverUrl,sessionToken,chat.channelId,draft) { extras.change(chat.id,it) }
+                    if(showEmojiPicker && !isUploadingVoice) ArtBar({ uploadAttachments(listOf(it)); showEmojiPicker=false }) { art ->
+                        val replying=reply
+                        showEmojiPicker=false
+                        isUploadingVoice=true
+                        networkExecutor.execute {
+                            val result=runCatching { queuePost(context,requireNotNull(cache),chat.channelId,"",replying,art=art()) }
+                            mainThreadHandler.post {
+                                isUploadingVoice=false
+                                if(result.isSuccess && reply==replying) reply=null
+                                messageError=result.exceptionOrNull()?.message.orEmpty()
+                            }
+                        }
                     }
                 }
                 androidx.compose.animation.AnimatedVisibility(
@@ -2792,6 +2823,12 @@ private fun AttachmentMessageBubble(attachment: MessageAttachment, serverUrl: St
     var error by remember(attachment.id) { mutableStateOf("") }
     val isImage = attachment.mimeType.startsWith("image/")
 
+    var viewer by remember(attachment.id) { mutableStateOf(false) }
+    if(viewer) MediaDialog(serverUrl,token,attachment) { viewer=false }
+    if(attachment.mimeType.startsWith("video/") || attachment.name.endsWith(".mp4",true)) {
+        androidx.compose.material3.FilledTonalButton(onClick={ viewer=true }) { Text("▶  "+attachment.name,maxLines=1) }
+        return
+    }
     if (isImage) {
         LaunchedEffect(attachment.id) {
             preview = withContext(Dispatchers.IO) {
@@ -2802,13 +2839,7 @@ private fun AttachmentMessageBubble(attachment: MessageAttachment, serverUrl: St
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                 Box(
                     Modifier.size(width = 230.dp, height = 180.dp).clip(RoundedCornerShape(12.dp)).clickable {
-                        if (!isOpening) {
-                            isOpening = true
-                            openMattermostAttachment(context, serverUrl, token, attachment) { message ->
-                                isOpening = false
-                                error = message.orEmpty()
-                            }
-                        }
+                        viewer=true
                     },
                     contentAlignment = Alignment.Center
                 ) {

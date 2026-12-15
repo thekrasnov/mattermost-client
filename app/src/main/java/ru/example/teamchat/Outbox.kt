@@ -24,7 +24,7 @@ internal fun scheduleDelivery(ctx:Context) {
 }
 
 internal fun queuePost(ctx:Context,cache:ChatCache,channel:String,text:String,reply:MessageItem?,
-    attachments:List<Uri> = emptyList(),voice:File?=null) {
+    attachments:List<Uri> = emptyList(),voice:File?=null,art:Pair<String,ByteArray>?=null) {
     val id=UUID.randomUUID().toString()
     val resolver=ctx.contentResolver
     val paths=mutableListOf<String>()
@@ -44,7 +44,8 @@ internal fun queuePost(ctx:Context,cache:ChatCache,channel:String,text:String,re
         return PendingFile(name,mime.filterNot { it.isISOControl() },count)
     }
     try {
-        val files=if(voice!=null) listOf(stage(0,voice.name,"audio/mp4",voice.inputStream()))
+        val files=if(art!=null) listOf(stage(0,"bolivar."+art.first,"image/"+art.first,art.second.inputStream()))
+        else if(voice!=null) listOf(stage(0,voice.name,"audio/mp4",voice.inputStream()))
         else attachments.mapIndexed { i,uri ->
             val name=resolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
                 if(it.moveToFirst()) it.getString(0) else null
