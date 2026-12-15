@@ -49,6 +49,35 @@ internal class ChatCache(context: Context, token: String, server: String) {
             gson.fromJson(String(cipher.doFinal(bytes,12,bytes.size-12),Charsets.UTF_8),type)
         }.getOrNull()
     }
+    fun queue():List<PendingPost> = synchronized(lock) {
+        val entries=read("pending",Array<PendingPost>::class.java)
+        check(entries!=null || !file("pending").baseFile.exists()) { "Не удалось прочитать очередь" }
+        entries?.toList().orEmpty()
+    }
+    fun updateQueue(transform:(List<PendingPost>)->List<PendingPost>) = synchronized(lock) {
+        val next=transform(queue())
+        save("pending",next)
+        check(read("pending",Array<PendingPost>::class.java)?.toList()==next) { "Не удалось сохранить очередь" }
+        queueRevision.value=queueRevision.value+1
+    }
+    fun writeChunk(key:String,data:ByteArray,count:Int) {
+        dir.mkdirs()
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE,store.secretKey())
+        cipher.updateAAD((scope+key).toByteArray())
+        file(key).baseFile.outputStream().use { out ->
+            out.write(cipher.iv)
+            out.write(cipher.doFinal(data,0,count))
+        }
+    }
+    fun readChunk(key:String):ByteArray {
+        val bytes=file(key).baseFile.readBytes()
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE,store.secretKey(),GCMParameterSpec(128,bytes,0,12))
+        cipher.updateAAD((scope+key).toByteArray())
+        return cipher.doFinal(bytes,12,bytes.size-12)
+    }
+    fun removeChunk(key:String) { file(key).delete() }
     fun drafts() = read("drafts",Drafts::class.java)?.entries.orEmpty()
     fun saveDrafts(values:Map<String,String>) = save("drafts",Drafts(values))
     fun home() = read("home",SavedHome::class.java)
@@ -114,6 +143,7 @@ internal fun notifyOnce(context:Context,user:String,id:String,title:String,count
 private const val INBOX_JOB="bolivar_inbox"
 
 internal fun scheduleInbox(context:Context) {
+    scheduleDelivery(context)
     val request=androidx.work.PeriodicWorkRequest.Builder(InboxWorker::class.java,15,TimeUnit.MINUTES)
         .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
         .build()
@@ -121,6 +151,7 @@ internal fun scheduleInbox(context:Context) {
 }
 
 internal fun cancelInbox(context:Context) {
+    androidx.work.WorkManager.getInstance(context).cancelUniqueWork("bolivar-send")
     androidx.work.WorkManager.getInstance(context).cancelUniqueWork(INBOX_JOB)
     androidx.work.WorkManager.getInstance(context).cancelUniqueWork("bolivar-fcm")
     context.getSystemService(android.app.NotificationManager::class.java).cancelAll()

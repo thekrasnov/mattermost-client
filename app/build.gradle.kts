@@ -1,3 +1,6 @@
+import kotlin.math.*
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 plugins {
     id("com.google.gms.google-services") version "4.4.3" apply false
     id("com.android.application")
@@ -18,8 +21,8 @@ android {
         applicationId = "ru.example.teamchat"
         minSdk = 26
         targetSdk = 37
-        versionCode = 22
-        versionName = "0.6.16"
+        versionCode = 23
+        versionName = "0.6.17"
     }
 
     signingConfigs {
@@ -63,3 +66,32 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("androidx.core:core-ktx:1.17.0")
 }
+
+val tonesDir = layout.buildDirectory.dir("generated/bolivar-tones")
+val generateChatTones by tasks.registering {
+    outputs.dir(tonesDir)
+    doLast {
+        val raw = tonesDir.get().dir("raw").asFile.apply { mkdirs() }
+        val rate = 22050
+        for ((name, notes) in mapOf("retro_echo" to listOf(735,510), "retro_bell" to listOf(990,1320,990), "retro_pop" to listOf(620,930))) {
+            val samples = notes.size * 4100
+            val wave = ByteBuffer.allocate(44+samples*2).order(ByteOrder.LITTLE_ENDIAN)
+            wave.put("RIFF".toByteArray()).putInt(36+samples*2).put("WAVEfmt ".toByteArray())
+            wave.putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate*2).putShort(2).putShort(16)
+            wave.put("data".toByteArray()).putInt(samples*2)
+            for (note in notes) for (i in 0 until 4100) {
+                val t=i.toDouble()/rate
+                val phase=2*PI*note*t*(1.0+when(name) {
+                    "retro_echo" -> -0.72*t
+                    "retro_pop" -> 0.9*t
+                    else -> 0.0
+                })
+                val env=minOf(1.0,i/115.0,(4099-i)/390.0)*exp(-8*t)
+                wave.putShort(((sin(phase)+0.26*sin(phase*2))*env*20000).toInt().toShort())
+            }
+            raw.resolve("$name.wav").writeBytes(wave.array())
+        }
+    }
+}
+android.sourceSets.getByName("main").res.directories.add(tonesDir.get().asFile.path)
+tasks.named("preBuild").configure { dependsOn(generateChatTones) }

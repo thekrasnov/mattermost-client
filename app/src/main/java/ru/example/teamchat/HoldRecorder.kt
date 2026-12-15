@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -96,6 +97,10 @@ internal class RoundCapture(context: Context, private val owner: LifecycleOwner)
     private var discard=false
     private var stopped=false
 
+    private var switchLens:(()->Unit)?=null
+    fun flip() { if(active && !stopped && recording!=null) switchLens?.invoke() }
+
+    @androidx.annotation.OptIn(ExperimentalPersistentRecording::class)
     @android.annotation.SuppressLint("MissingPermission")
     fun start(done:(File?)->Unit) {
         active=true
@@ -110,13 +115,31 @@ internal class RoundCapture(context: Context, private val owner: LifecycleOwner)
                     preview.setSurfaceProvider(view.surfaceProvider)
                     val quality=QualitySelector.from(Quality.SD,FallbackStrategy.higherQualityOrLowerThan(Quality.SD))
                     val video=VideoCapture.withOutput(Recorder.Builder().setQualitySelector(quality).build())
-                    cameras.bindToLifecycle(owner,CameraSelector.DEFAULT_FRONT_CAMERA,preview,video)
+                    val front=CameraSelector.DEFAULT_FRONT_CAMERA
+                    val back=CameraSelector.DEFAULT_BACK_CAMERA
+                    var lens=if(cameras.hasCamera(front)) front else back
+                    cameras.bindToLifecycle(owner,lens,preview,video)
+                    switchLens={
+                        val next=if(lens==front) back else front
+                        runCatching {
+                            require(cameras.hasCamera(next))
+                            cameras.unbind(preview,video)
+                            try {
+                                cameras.bindToLifecycle(owner,next,preview,video)
+                                lens=next
+                            } catch(error:Exception) {
+                                cameras.bindToLifecycle(owner,lens,preview,video)
+                                throw error
+                            }
+                        }.onFailure {android.widget.Toast.makeText(app,"Переключение камеры недоступно",android.widget.Toast.LENGTH_SHORT).show()}
+                        Unit
+                    }
                     val dir=File(app.cacheDir,"shared-attachments").apply { mkdirs() }
                     val file=File.createTempFile("bolivar-round-",".mp4",dir)
                     target=file
                     val options=FileOutputOptions.Builder(file)
                         .setDurationLimitMillis(60000L).setFileSizeLimit(16000000L).build()
-                    recording=video.output.prepareRecording(app,options).withAudioEnabled().start(main) { event ->
+                    recording=video.output.prepareRecording(app,options).asPersistentRecording().withAudioEnabled().start(main) { event ->
                         if(event is VideoRecordEvent.Finalize) {
                             recording=null
                             active=false
@@ -160,6 +183,10 @@ internal fun CaptureOverlay(camera:RoundCapture?,locked:Boolean) {
             Box(Modifier.align(Alignment.Center).size(252.dp).clip(CircleShape)
                 .background(Color.Black).border(3.dp,MaterialTheme.colorScheme.primary,CircleShape)) {
                 AndroidView(factory={camera.view},modifier=Modifier.fillMaxSize())
+                IconButton(onClick={ camera.flip() },modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=12.dp)
+                    .background(Color.Black.copy(alpha=.46f),CircleShape)) {
+                    Icon(Icons.Default.Cameraswitch,"Сменить камеру",tint=Color.White)
+                }
             }
         }
         Surface(modifier=Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end=13.dp,bottom=82.dp),

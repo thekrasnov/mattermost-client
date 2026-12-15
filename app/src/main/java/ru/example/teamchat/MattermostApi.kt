@@ -369,6 +369,29 @@ internal class MattermostApi(baseUrl: String) {
         }.toMap()
     }
 
+    fun wasDelivered(channel:String,id:String,token:String):Boolean {
+        val posts=JSONObject(request("GET","/api/v4/channels/$channel/posts?per_page=100",token).body).getJSONObject("posts")
+        return posts.keys().asSequence().any { posts.getJSONObject(it).optJSONObject("props")?.optString("bolivar_client_id")==id }
+    }
+
+    fun setPinned(id:String,pin:Boolean,token:String) {
+        val action=if(pin) "pin" else "unpin"
+        request("POST","/api/v4/posts/$id/$action",token)
+    }
+    fun history(channel:String,token:String,pins:Boolean,before:String):List<HistoryHit> {
+        val part=if(pins) "pinned" else "posts?per_page=100"+if(before.isBlank()) "" else "&before=$before"
+        val json=JSONObject(request("GET","/api/v4/channels/$channel/$part",token).body)
+        val posts=json.optJSONObject("posts") ?: return emptyList()
+        val order=json.optJSONArray("order") ?: return emptyList()
+        return (0 until order.length()).mapNotNull { i ->
+            val p=posts.optJSONObject(order.getString(i)) ?: return@mapNotNull null
+            if(p.optLong("delete_at")!=0L || p.optString("channel_id")!=channel) return@mapNotNull null
+            HistoryHit(p.getString("id"),p.optString("message").ifBlank {
+                p.optJSONObject("metadata")?.optJSONArray("files")?.optJSONObject(0)?.optString("name") ?: "Вложение"
+            },p.optLong("create_at"))
+        }
+    }
+
     fun posts(channelId: String, currentUserId: String, token: String, trackReadStatus: Boolean = false): List<MessageItem> {
         val json = JSONObject(
             request("GET", "/api/v4/channels/$channelId/posts?page=0&per_page=60", token = token).body
@@ -397,6 +420,7 @@ internal class MattermostApi(baseUrl: String) {
                 postId = id,
                 rootId = post.optString("root_id"),
                 replyId = post.optJSONObject("props")?.optString("bolivar_reply_to")?.takeIf { it.isNotBlank() } ?: post.optString("root_id"),
+                pinned = post.optBoolean("is_pinned"),
                 edited = post.optLong("edit_at") > 0,
                 reactions = parseReactions(post.optJSONObject("metadata")?.optJSONArray("reactions"))
             )
@@ -472,11 +496,15 @@ internal class MattermostApi(baseUrl: String) {
         return createPost(target,source.text,token,files)
     }
 
-    fun createPost(channelId: String, message: String, token: String, fileIds: List<String> = emptyList(), reply: MessageItem? = null): MessageItem {
+    fun createPost(channelId: String, message: String, token: String, fileIds: List<String> = emptyList(), reply: MessageItem? = null, clientId:String=""): MessageItem {
         val body = JSONObject().put("channel_id", channelId).put("message", message)
         if (reply != null) {
             body.put("root_id", reply.rootId.ifBlank { reply.postId })
             body.put("props", JSONObject().put("bolivar_reply_to",reply.postId))
+        }
+        if(clientId.isNotBlank()) {
+            body.put("pending_post_id",clientId)
+            body.put("props",(body.optJSONObject("props") ?: JSONObject()).put("bolivar_client_id",clientId))
         }
         if (fileIds.isNotEmpty()) body.put("file_ids", JSONArray(fileIds))
         val json = JSONObject(
@@ -515,12 +543,17 @@ internal class MattermostApi(baseUrl: String) {
     }
 
     fun uploadFile(channelId: String, bytes: ByteArray, fileName: String, mimeType: String, token: String): String {
+        return uploadStream(channelId,fileName,mimeType,token) { it.write(bytes) }
+    }
+
+    fun uploadStream(channelId:String,fileName:String,mimeType:String,token:String,write:(java.io.OutputStream)->Unit):String {
         val boundary = "----TeamChatUpload${System.nanoTime()}"
         val connection = (URL("$baseUrl/api/v4/files").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 15_000
             readTimeout = 60_000
             doOutput = true
+            setChunkedStreamingMode(65536)
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Authorization", "Bearer $token")
             setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
@@ -529,7 +562,7 @@ internal class MattermostApi(baseUrl: String) {
             output.write("--$boundary\r\nContent-Disposition: form-data; name=\"channel_id\"\r\n\r\n$channelId\r\n".toByteArray(Charsets.UTF_8))
             val safeName = fileName.replace("\"", "_").replace("\r", "_").replace("\n", "_")
             output.write("--$boundary\r\nContent-Disposition: form-data; name=\"files\"; filename=\"$safeName\"\r\nContent-Type: $mimeType\r\n\r\n".toByteArray(Charsets.UTF_8))
-            output.write(bytes)
+            write(output)
             output.write("\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8))
         }
         val status = connection.responseCode
@@ -538,6 +571,7 @@ internal class MattermostApi(baseUrl: String) {
         connection.disconnect()
         if (status !in 200..299) {
             val detail = runCatching { JSONObject(responseBody).optString("message") }.getOrNull()?.takeIf { it.isNotBlank() }
+            if(status>=500 || status==429 || status==408) throw java.io.IOException("Повтор загрузки")
             throw IllegalStateException(detail ?: "Не удалось загрузить файл ($status)")
         }
         val files = JSONObject(responseBody).optJSONArray("file_infos")
@@ -625,9 +659,21 @@ internal class MattermostApi(baseUrl: String) {
     fun storyNames(ids:List<String>,token:String):Map<String,String> =
         ids.chunked(80).flatMap { usersByIds(it,token).values }.associate { it.id to it.displayName.ifBlank { it.username } }
 
+    fun directoryPage(token:String,page:Int):Pair<List<MattermostUser>,Int> {
+        val users=JSONArray(request("GET","/api/v4/users?page=$page&per_page=100&active=true",token).body)
+        val people=(0 until users.length()).mapNotNull { index ->
+            val item=users.getJSONObject(index)
+            if(item.optBoolean("is_bot") || item.optLong("delete_at")!=0L || item.optString("id").isBlank()) null
+            else parseUser(item)
+        }
+        return people to users.length()
+    }
+
+    fun directChannel(me:String,peer:String,token:String):String =
+        JSONObject(request("POST","/api/v4/channels/direct",token,JSONArray(listOf(me,peer))).body).getString("id")
+
     fun storyReply(me:String,story:Story,text:String,token:String) {
-        val dm=JSONObject(request("POST","/api/v4/channels/direct",token,JSONArray(listOf(me,story.author))).body)
-        createPost(dm.getString("id"),"Ответ на историю · "+java.text.SimpleDateFormat("dd.MM HH:mm",java.util.Locale.getDefault()).format(java.util.Date(story.time))+"\n"+text,token)
+        createPost(directChannel(me,story.author,token),"Ответ на историю · "+java.text.SimpleDateFormat("dd.MM HH:mm",java.util.Locale.getDefault()).format(java.util.Date(story.time))+"\n"+text,token)
     }
 
     private data class Response(val body: String, val token: String?)
@@ -662,6 +708,7 @@ internal class MattermostApi(baseUrl: String) {
             val message = runCatching { JSONObject(responseBody).optString("message") }.getOrNull()
                 ?.takeIf { it.isNotBlank() }
             connection.disconnect()
+            if(status>=500 || status==429 || status==408) throw java.io.IOException("Mattermost ($status)")
             if(allowMissing && status==404) return Response("",null)
             if(status==401) throw SessionExpired()
             throw IllegalStateException(message ?: "Ошибка Mattermost ($status)")

@@ -24,6 +24,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -115,6 +120,7 @@ internal fun Stories(server:String,token:String,me:MattermostUser,avatar:ImageBi
     var showJoin by remember { mutableStateOf(false) }
     var showMuted by remember { mutableStateOf(false) }
     var current by remember { mutableStateOf<String?>(null) }
+    var origin by remember { mutableStateOf(TransformOrigin.Center) }
     var order by remember { mutableStateOf(emptyList<String>()) }
     var error by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf<Draft?>(null) }
@@ -182,7 +188,7 @@ internal fun Stories(server:String,token:String,me:MattermostUser,avatar:ImageBi
             }
         }
     } else {
-        LazyRow(Modifier.fillMaxWidth(),contentPadding=PaddingValues(horizontal=14.dp,vertical=5.dp),
+        LazyRow(Modifier.fillMaxWidth(),contentPadding=PaddingValues(horizontal=12.dp,vertical=2.dp),
             horizontalArrangement=Arrangement.spacedBy(4.dp)) {
             item(key="add") { StoryBadge("Добавить",avatar,me.displayName,false,true) { if(!busy) add() } }
             items(groups,key={ it.first().author }) { stories ->
@@ -195,7 +201,8 @@ internal fun Stories(server:String,token:String,me:MattermostUser,avatar:ImageBi
                 val next=stories.firstOrNull { !it.has(me.id,"eyes") }
                 StoryBadge(if(own) "Мои" else first.name.substringBefore(" "),if(own) avatar else image,first.name,
                     !own && next!=null,false) {
-                    order=groups.flatten().map { it.id }
+                    origin=it
+                    order=stories.map { it.id }
                     current=(next ?: first).id
                 }
             }
@@ -252,8 +259,11 @@ internal fun Stories(server:String,token:String,me:MattermostUser,avatar:ImageBi
         val byId=visible.associateBy { it.id }
         val playlist=order.mapNotNull { byId[it] }
         val index=playlist.indexOf(active)
+        // Keep the opening animation across slides, replay it only on a new tap.
+        val zoom=remember { Animatable(0f) }
+        LaunchedEffect(zoom) { zoom.animateTo(1f,tween(230)) }
         key(active.id) {
-            StoryViewer(active,playlist.filter { it.author==active.author },server,token,me.id,api,
+            StoryViewer(active,playlist,server,token,me.id,api,origin,zoom.value,
                 move={ step -> current=if(step==0) null else playlist.getOrNull(index+step)?.id },
                 hide={mute(active.author); current=null},
                 removed={feed=feed.filter { it.id!=active.id };current=null},
@@ -270,16 +280,23 @@ internal fun Stories(server:String,token:String,me:MattermostUser,avatar:ImageBi
 }
 
 @Composable
-private fun StoryBadge(label:String,avatar:ImageBitmap?,name:String,fresh:Boolean,add:Boolean,onTap:()->Unit) {
-    Column(Modifier.width(76.dp).clip(RoundedCornerShape(18.dp)).clickable(onClick=onTap).padding(vertical=4.dp),
+private fun StoryBadge(label:String,avatar:ImageBitmap?,name:String,fresh:Boolean,add:Boolean,onTap:(TransformOrigin)->Unit) {
+    var pivot by remember { mutableStateOf(TransformOrigin.Center) }
+    Column(Modifier.width(62.dp).clip(RoundedCornerShape(14.dp)).clickable { onTap(pivot) }.padding(vertical=2.dp),
         horizontalAlignment=Alignment.CenterHorizontally) {
         val tint=MaterialTheme.colorScheme.outline.copy(alpha=.38f)
-        Box(Modifier.size(62.dp).border(2.dp,if(fresh) ring else SolidColor(tint),CircleShape),contentAlignment=Alignment.Center) {
-            ProfileAvatar(name.take(2).uppercase(),avatar,54)
-            if(add) Icon(Icons.Default.Add,"Добавить историю",Modifier.align(Alignment.BottomEnd).size(22.dp)
-                .background(MaterialTheme.colorScheme.primary,CircleShape).border(2.dp,MaterialTheme.colorScheme.surface,CircleShape).padding(3.dp),tint=MaterialTheme.colorScheme.onPrimary)
+        Box(Modifier.size(42.dp).onGloballyPositioned { coords ->
+            val root=coords.findRootCoordinates().boundsInWindow()
+            val center=coords.boundsInWindow().center
+            if(root.width>0f && root.height>0f) pivot=TransformOrigin(
+                ((center.x-root.left)/root.width).coerceIn(0f,1f),
+                ((center.y-root.top)/root.height).coerceIn(0f,1f))
+        }.border(1.5.dp,if(fresh) ring else SolidColor(tint),CircleShape),contentAlignment=Alignment.Center) {
+            ProfileAvatar(name.take(2).uppercase(),avatar,36)
+            if(add) Icon(Icons.Default.Add,"Добавить историю",Modifier.align(Alignment.BottomEnd).size(17.dp)
+                .background(MaterialTheme.colorScheme.primary,CircleShape).border(1.5.dp,MaterialTheme.colorScheme.surface,CircleShape).padding(2.dp),tint=MaterialTheme.colorScheme.onPrimary)
         }
-        Text(label,Modifier.padding(top=4.dp),fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+        Text(label,Modifier.padding(top=2.dp),fontSize=11.sp,lineHeight=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
     }
 }
 
@@ -309,7 +326,7 @@ private fun fetchStory(server:String,token:String,story:Story,file:File) {
 
 @Composable
 private fun StoryViewer(story:Story,group:List<Story>,server:String,token:String,me:String,api:MattermostApi,
-    move:(Int)->Unit,hide:()->Unit,removed:()->Unit,reacted:(String,Boolean)->Unit) {
+    origin:TransformOrigin,zoom:Float,move:(Int)->Unit,hide:()->Unit,removed:()->Unit,reacted:(String,Boolean)->Unit) {
     val context=LocalContext.current
     val owner=androidx.lifecycle.compose.LocalLifecycleOwner.current
     val own=story.author==me
@@ -369,8 +386,9 @@ private fun StoryViewer(story:Story,group:List<Story>,server:String,token:String
         catch(e:Exception) {failed=true}
         finally {if(!retained) tmp.delete()}
     }
-    LaunchedEffect(ready,resumed) {
-        if(ready && resumed && !own && !story.has(me,"eyes")) {
+    val expanded=zoom>=1f
+    LaunchedEffect(ready,resumed,expanded) {
+        if(expanded && ready && resumed && !own && !story.has(me,"eyes")) {
             try {
                 withContext(Dispatchers.IO) {api.react(story.id,me,"eyes",false,token)}
                 update("eyes",false)
@@ -378,7 +396,7 @@ private fun StoryViewer(story:Story,group:List<Story>,server:String,token:String
             catch(e:Exception) {toast("Не удалось отметить просмотр")}
         }
     }
-    val running=ready && resumed && !paused && menu.isEmpty() && !busy && !failed
+    val running=expanded && ready && resumed && !paused && menu.isEmpty() && !busy && !failed
     LaunchedEffect(running,player) {
         if(!running) {if(video && player.isPlaying) player.pause();return@LaunchedEffect}
         if(video) player.start()
@@ -393,7 +411,12 @@ private fun StoryViewer(story:Story,group:List<Story>,server:String,token:String
         }
     }
     Dialog(onDismissRequest={if(!busy) move(0)},properties=DialogProperties(usePlatformDefaultWidth=false)) {
-        Column(Modifier.fillMaxSize().background(Color(0xFF080B12)).systemBarsPadding().imePadding().padding(12.dp)) {
+        Column(Modifier.fillMaxSize().graphicsLayer {
+            transformOrigin=origin
+            scaleX=.12f+.88f*zoom
+            scaleY=scaleX
+            alpha=zoom
+        }.background(Color(0xFF080B12)).systemBarsPadding().imePadding().padding(12.dp)) {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)) {
                 val position=group.indexOfFirst { it.id==story.id }
                 group.forEachIndexed { index,_ ->
@@ -412,7 +435,7 @@ private fun StoryViewer(story:Story,group:List<Story>,server:String,token:String
             }
             Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.Black),contentAlignment=Alignment.Center) {
                 image?.let {Image(it,story.caption,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)}
-                path?.let { source ->
+                if(expanded) path?.let { source ->
                     AndroidView(factory={
                         player.apply {
                             setOnPreparedListener {

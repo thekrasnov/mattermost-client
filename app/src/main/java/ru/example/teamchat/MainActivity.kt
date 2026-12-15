@@ -144,6 +144,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -338,6 +340,7 @@ internal data class MessageItem(
     val rootId: String = "",
     val replyId: String = "",
     val edited: Boolean = false,
+    val pinned:Boolean = false,
     val reactions: Map<String, Set<String>> = emptyMap()
 ) {
     fun summary() = text.ifBlank { attachments.firstOrNull()?.name ?: "Вложение" }
@@ -378,11 +381,12 @@ internal fun postNewMessageNotification(context: android.content.Context, channe
         intent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
-    val notification = Notification.Builder(context, MESSAGE_NOTIFICATION_CHANNEL)
+    val notification = Notification.Builder(context, soundChannel(context,channelId,MESSAGE_NOTIFICATION_CHANNEL))
         .setSmallIcon(android.R.drawable.sym_action_chat)
         .setContentTitle(title)
         .setContentText(preview?.takeIf { it.isNotBlank() } ?: if (newCount == 1) "Новое сообщение" else "Новых сообщений: $newCount")
-        .setNumber(newCount)
+        .setNumber(newCount.coerceAtLeast(1))
+        .setBadgeIconType(Notification.BADGE_ICON_SMALL)
         .setVisibility(Notification.VISIBILITY_PRIVATE)
         .setCategory(Notification.CATEGORY_MESSAGE)
         .setAutoCancel(true)
@@ -754,6 +758,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                 if(!visible && post!=null && count>0 && (count>old.unread || post.createAt>old.lastActivityAt)) {
                     notifyOnce(context,userId,id,old.name,count,post)
                 }
+                syncBadge(context,id,if(visible) 0 else count)
                 serverChats[index]=old.copy(unread=if(visible) 0 else count,preview=post?.preview ?: old.preview,
                     time=post?.time ?: old.time,lastActivityAt=post?.createAt ?: old.lastActivityAt)
             }
@@ -1008,9 +1013,9 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
             transitionSpec = {
                 val enteringChat = targetState != null
                 val direction = if (enteringChat) 1 else -1
-                (slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it * direction } +
+                (slideInHorizontally(tween(290, easing = FastOutSlowInEasing)) { it * direction / 3 } +
                     fadeIn(tween(180))) togetherWith
-                    (slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it * direction } +
+                    (slideOutHorizontally(tween(250, easing = FastOutSlowInEasing)) { -it * direction / 5 } +
                         fadeOut(tween(180)))
             },
             label = "chat-open-close-transition"
@@ -1058,6 +1063,12 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
             )
           } else {
             MainSection(
+                contacts = { modifier,bottom ->
+                    ContactsScreen(modifier,bottom,serverUrl,sessionToken,currentUser?.id,serverChats) { chat ->
+                        if(serverChats.none { it.id==chat.id }) serverChats.add(chat)
+                        openChat(chat)
+                    }
+                },
                 stories = {
                     val storyUser=currentUser
                     val storyToken=sessionToken
@@ -1150,6 +1161,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainSection(
+    contacts: @Composable (Modifier,Dp)->Unit,
     stories: @Composable () -> Unit,
     tabs: List<String>,
     settingsPage: String,
@@ -1275,7 +1287,7 @@ private fun MainSection(
             transitionSpec = {
                 val sections = tabs + if(section == "Настройки") listOf("Настройки") else emptyList()
                 val direction = if (sections.indexOf(targetState) > sections.indexOf(initialState)) 1 else -1
-                val slideSpec = tween<IntOffset>(durationMillis = 240, easing = FastOutSlowInEasing)
+                val slideSpec = tween<IntOffset>(durationMillis = 275, easing = FastOutSlowInEasing)
                 val fadeSpec = tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing)
                 (slideInHorizontally(animationSpec = slideSpec) { it / 10 * direction } + fadeIn(animationSpec = fadeSpec)) togetherWith
                     (slideOutHorizontally(animationSpec = slideSpec) { -it / 10 * direction } + fadeOut(animationSpec = fadeSpec))
@@ -1284,7 +1296,7 @@ private fun MainSection(
         ) { targetSection ->
             when (targetSection) {
                 "Чаты" -> ChatList(stories,Modifier, padding, chats, extras, pinnedChatIds, onChat, onTogglePinnedChat)
-                "Контакты" -> PhoneContactsScreen(Modifier.padding(top=padding.calculateTopPadding()), padding.calculateBottomPadding())
+                "Контакты" -> contacts(Modifier.padding(top=padding.calculateTopPadding()), padding.calculateBottomPadding())
                 "Профиль" -> profileContent(Modifier.padding(padding))
                 else -> settingsContent(Modifier.padding(padding))
             }
@@ -1785,6 +1797,23 @@ private fun ConversationScreen(
     var choosingWall by remember(wallKey) { mutableStateOf(false) }
     val backdrop = chatWallpaper(wallKey, choosingWall) { choosingWall = false }
 
+    val queueVersion by queueRevision.collectAsState()
+    var waiting by remember(chat.id) { mutableStateOf(emptyList<PendingPost>()) }
+    var toolsMenu by remember { mutableStateOf("") }
+    var pinsChanged by remember { mutableStateOf(0) }
+    val screenScope=androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(cache,queueVersion,chat.id) {
+        waiting=withContext(Dispatchers.IO) { runCatching {cache?.queue().orEmpty().filter { it.channel==chat.channelId }}.getOrDefault(emptyList()) }
+    }
+    if(toolsMenu.isNotBlank() && sessionToken!=null && chat.channelId!=null) {
+        ChatTools(toolsMenu,serverUrl,sessionToken,chat.channelId,messages,
+            change={toolsMenu=it},wall={choosingWall=true},
+            jump={ id ->
+                val pos=messages.indexOfFirst { it.postId==id }
+                if(pos>=0) screenScope.launch {messageListState.animateScrollToItem(pos+1)}
+            },pinsChanged={pinsChanged++})
+    }
+
     var reply by remember(chat.id) { mutableStateOf<MessageItem?>(null) }
     var selected by remember(chat.id) { mutableStateOf<MessageItem?>(null) }
     var mode by remember(chat.id) { mutableStateOf("menu") }
@@ -1860,6 +1889,7 @@ private fun ConversationScreen(
                         Column {
                             val actions = listOf(
                                 Triple("reply","Ответить",Icons.AutoMirrored.Filled.Reply),
+                                Triple("pin",if(item.pinned) "Открепить" else "Закрепить",Icons.Default.PushPin),
                                 Triple("copy","Копировать",Icons.Default.ContentCopy),
                                 Triple("forward","Переслать",Icons.AutoMirrored.Filled.Forward),
                                 Triple("edit","Изменить",Icons.Default.Edit),
@@ -1879,6 +1909,10 @@ private fun ConversationScreen(
                                                 .setPrimaryClip(android.content.ClipData.newPlainText("Сообщение",item.text))
                                             if(Build.VERSION.SDK_INT<33) android.widget.Toast.makeText(context,"Скопировано",android.widget.Toast.LENGTH_SHORT).show()
                                             close()
+                                        }
+                                        "pin" -> runAction { api,token ->
+                                            api.setPinned(item.postId,!item.pinned,token)
+                                            return@runAction { modify(item) { it.copy(pinned=!item.pinned) }; pinsChanged++ }
                                         }
                                         "reply" -> { reply=item; close() }
                                         else -> mode=key
@@ -2036,21 +2070,9 @@ private fun ConversationScreen(
             messageError = ""
             networkExecutor.execute {
                 runCatching {
-                    val api = MattermostApi(serverUrl)
-                    val ids = selectedUris.map { uri ->
-                        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                            if (cursor.moveToFirst()) cursor.getString(0) else null
-                        }?.takeIf { it.isNotBlank() } ?: "attachment"
-                        val mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
-                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                            ?: throw IllegalStateException("Не удалось прочитать файл: $name")
-                        api.uploadFile(channelId, bytes, name, mimeType, token)
-                    }
-                    api.createPost(channelId, "", token, ids, replyingTo)
-                }.onSuccess { message ->
+                    queuePost(context,requireNotNull(cache),channelId,"",replyingTo,selectedUris)
+                }.onSuccess {
                     mainThreadHandler.post {
-                        if(messages.none { it.postId==message.postId }) messages.add(message)
-                        onMessageSent(message)
                         if(reply == replyingTo) reply = null
                         isUploadingVoice = false
                         uploadStatus = ""
@@ -2118,14 +2140,10 @@ private fun ConversationScreen(
                     messageError = "Отправляем голосовое сообщение…"
                     networkExecutor.execute {
                         runCatching {
-                            val api = MattermostApi(serverUrl)
-                            val fileId = api.uploadAudio(channelId, file.readBytes(), file.name, token)
-                            api.createPost(channelId, "Голосовое сообщение", token, listOf(fileId), replyingTo)
-                        }.onSuccess { message ->
+                            queuePost(context,requireNotNull(cache),channelId,"Голосовое сообщение",replyingTo,voice=file)
+                        }.onSuccess {
                             mainThreadHandler.post {
-                                if(messages.none { it.postId==message.postId }) messages.add(message)
-                                onMessageSent(message)
-                        if(reply == replyingTo) reply = null
+                                if(reply == replyingTo) reply = null
                                 recordingFile = null
                                 isUploadingVoice = false
                                 recordingSeconds = 0
@@ -2228,7 +2246,7 @@ private fun ConversationScreen(
             if(!loading && (items.isNotEmpty() || messageError.isEmpty())) withContext(Dispatchers.IO) { cache?.saveMessages(chat.id,items) }
         }
     }
-    LaunchedEffect(chat.id, sessionToken,refresh,cacheReady) {
+    LaunchedEffect(chat.id, sessionToken,refresh,cacheReady,queueVersion,pinsChanged) {
         if(!cacheReady) return@LaunchedEffect
         val channelId = chat.channelId ?: return@LaunchedEffect
         val token = sessionToken ?: return@LaunchedEffect
@@ -2365,13 +2383,39 @@ private fun ConversationScreen(
                     }
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
-                actions = { IconButton(onClick = { choosingWall = true }) { Icon(Icons.Default.Wallpaper,"Фон чата") } },
+                actions = {
+                    IconButton(onClick={toolsMenu="search"}) {Icon(Icons.Default.Search,"Поиск в переписке")}
+                    IconButton(onClick={toolsMenu="menu"}) {Icon(Icons.Default.MoreVert,"Настройки чата и закреплённые сообщения")}
+                },
 
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha=.56f))
             )
         },
         bottomBar = {
             Column {
+                if(waiting.isNotEmpty() && cache!=null) {
+                    val pending=waiting.first()
+                    Surface(color=MaterialTheme.colorScheme.surface,shape=RoundedCornerShape(14.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Text((if(pending.failed) "Не отправлено" else "В очереди · "+waiting.size)+" — "+pending.summary(),
+                                Modifier.weight(1f).padding(vertical=10.dp),maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=13.sp)
+                            if(pending.failed) {
+                                TextButton(onClick={screenScope.launch(Dispatchers.IO) {
+                                    cache.updateQueue { all -> all.map { if(it.id==pending.id) it.copy(failed=false) else it } }
+                                    scheduleDelivery(context)
+                                }}) {Text("Повторить")}
+                                IconButton(onClick={screenScope.launch(Dispatchers.IO) {
+                                    cache.removePending(pending);scheduleDelivery(context)
+                                }}) {Icon(Icons.Default.Close,"Удалить из очереди")}
+                            }
+                        }
+                    }
+                }
+                messages.lastOrNull { it.pinned }?.let { pinned ->
+                    Surface(Modifier.fillMaxWidth().clickable {toolsMenu="pins"},color=MaterialTheme.colorScheme.surface) {
+                        Text("📌 "+pinned.summary(),Modifier.padding(horizontal=16.dp,vertical=8.dp),maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=13.sp)
+                    }
+                }
                 if(busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                 reply?.let { parent ->
                     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start=16.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -2485,12 +2529,10 @@ private fun ConversationScreen(
                                     isSending = true
                                     messageError = ""
                                     networkExecutor.execute {
-                                        runCatching { MattermostApi(serverUrl).createPost(channelId, textToSend, token, reply=replyingTo) }
-                                            .onSuccess { message ->
+                                        runCatching { queuePost(context,requireNotNull(cache),channelId,textToSend,replyingTo) }
+                                            .onSuccess {
                                                 mainThreadHandler.post {
-                                                    if(messages.none { it.postId==message.postId }) messages.add(message)
-                                                    onMessageSent(message)
-                        if(reply == replyingTo) reply = null
+                                                    if(reply == replyingTo) reply = null
                                                     if(extras.drafts[chat.id]==draft) extras.change(chat.id,"")
                                                     isSending = false
                                                     keyboardController?.hide()
@@ -2668,7 +2710,8 @@ private fun ConversationScreen(
                                         sessionToken,
                                         message.time,
                                         message.mine,
-                                        message.read
+                                        message.read,
+                                        message.attachments.firstOrNull { it.id==message.audioFileId }?.size ?: 0L
                                     )
                                 } else {
                                     if (message.text.isNotBlank()) {
@@ -2830,120 +2873,154 @@ private fun openMattermostAttachment(
 }
 
 @Composable
-private fun AudioMessageBubble(fileId: String, serverUrl: String, token: String, time: String, mine: Boolean, read: Boolean) {
-    val context = LocalContext.current
-    var player by remember(fileId) { mutableStateOf<MediaPlayer?>(null) }
-    var playbackFile by remember(fileId) { mutableStateOf<File?>(null) }
-    var isPlaying by remember(fileId) { mutableStateOf(false) }
-    var isLoading by remember(fileId) { mutableStateOf(false) }
-    var error by remember(fileId) { mutableStateOf("") }
-
-    DisposableEffect(fileId) {
-        onDispose {
-            player?.release()
-            player = null
-            playbackFile?.delete()
-            playbackFile = null
-        }
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Box(
-                Modifier.size(30.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.secondaryContainer)
-                    .clickable(enabled = !isLoading) {
-                error = ""
-                val current = player
-                if (current != null) {
-                    if (isPlaying) {
-                        current.pause()
-                        isPlaying = false
-                    } else {
-                        current.start()
-                        isPlaying = true
-                    }
-                } else if (!isLoading) {
-                    isLoading = true
-                    networkExecutor.execute {
-                        runCatching {
-                            val bytes = MattermostApi(serverUrl).downloadFile(fileId, token)
-                            File(context.cacheDir, "voice-$fileId.m4a").apply { writeBytes(bytes) }
-                        }.onSuccess { file ->
-                            mainThreadHandler.post {
-                                runCatching {
-                                    playbackFile = file
-                                    val newPlayer = MediaPlayer().apply {
-                                        setDataSource(file.absolutePath)
-                                        setOnCompletionListener { completed ->
-                                            completed.release()
-                                            player = null
-                                            isPlaying = false
-                                            playbackFile?.delete()
-                                            playbackFile = null
-                                        }
-                                        prepare()
-                                        start()
-                                    }
-                                    player = newPlayer
-                                    isPlaying = true
-                                    isLoading = false
-                                }.onFailure { playbackError ->
-                                    file.delete()
-                                    playbackFile = null
-                                    isLoading = false
-                                    error = playbackError.message ?: "Не удалось воспроизвести аудио"
-                                }
-                            }
-                        }.onFailure { downloadError ->
-                            mainThreadHandler.post {
-                                isLoading = false
-                                error = downloadError.message ?: "Не удалось загрузить голосовое сообщение"
-                            }
-                        }
+private fun ContactsScreen(modifier:Modifier,bottom:Dp,server:String,token:String?,me:String?,
+    chats:List<ChatItem>,onOpen:(ChatItem)->Unit) {
+    var phone by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var phoneQuery by remember { mutableStateOf("") }
+    var serverQuery by remember { mutableStateOf("") }
+    val focus=LocalFocusManager.current
+    Column(modifier.fillMaxSize()) {
+        Surface(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=5.dp),
+            color=MaterialTheme.colorScheme.surface.copy(alpha=.78f),shape=CircleShape,border=glassEdge()) {
+            Row(Modifier.padding(4.dp)) {
+                listOf("Mattermost","Телефон").forEachIndexed { index,title ->
+                    val selected=phone==(index==1)
+                    val color by animateColorAsState(if(selected) MaterialTheme.colorScheme.primary.copy(alpha=.16f)
+                        else Color.Transparent,tween(160),label="contact source")
+                    Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).background(color)
+                        .clickable {focus.clearFocus();phone=index==1},contentAlignment=Alignment.Center) {
+                        Text(title,fontWeight=if(selected) FontWeight.Bold else FontWeight.Medium,
+                            color=if(selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                     }
                 }
             }
-            ) {
-                Icon(
-                    if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (isPlaying) "Пауза" else "Воспроизвести",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(19.dp).align(Alignment.Center)
-                )
-            }
-            val waveColor = MaterialTheme.colorScheme.primary
-            androidx.compose.foundation.Canvas(Modifier.width(64.dp).height(22.dp)) {
-                repeat(18) { i ->
-                    val x = (i+.5f)*size.width/18
-                    val h = size.height*(.12f+.32f*kotlin.math.abs(kotlin.math.sin(i*1.72f)))
-                    drawLine(waveColor, androidx.compose.ui.geometry.Offset(x,center.y-h), androidx.compose.ui.geometry.Offset(x,center.y+h), 2.dp.toPx(),androidx.compose.ui.graphics.StrokeCap.Round)
-                }
-            }
-            Text(if (isLoading) "Загрузка…" else if(isPlaying) "Играет" else "Голосовое", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
-            Text(time, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (mine) {
-                Text(
-                    if (read) "✓✓" else "✓",
-                    fontSize = 11.sp,
-                    letterSpacing = (-2).sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (read) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
         }
-        if (error.isNotBlank()) Text(error, fontSize = 10.sp, color = MaterialTheme.colorScheme.error, maxLines = 2)
+        if(phone) PhoneContactsScreen(Modifier.weight(1f),bottom,phoneQuery) {phoneQuery=it}
+        else if(token!=null && me!=null) {
+            androidx.compose.runtime.key(server,me,token) {
+                ServerContacts(Modifier.weight(1f),bottom,server,token,me,chats,serverQuery,{serverQuery=it},onOpen)
+            }
+        } else Text("Войдите в Mattermost для просмотра сотрудников",Modifier.padding(16.dp))
     }
 }
 
 @Composable
-private fun PhoneContactsScreen(modifier: Modifier, bottom: Dp) {
+private fun ServerContacts(modifier:Modifier,bottom:Dp,server:String,token:String,me:String,
+    chats:List<ChatItem>,search:String,onSearch:(String)->Unit,onOpen:(ChatItem)->Unit) {
+    val api=remember(server) { MattermostApi(server) }
+    val scope=androidx.compose.runtime.rememberCoroutineScope()
+    var users by remember { mutableStateOf(emptyList<MattermostUser>()) }
+    var attempt by remember { mutableStateOf(0) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf(false) }
+    var opening by remember { mutableStateOf<String?>(null) }
+    val context=LocalContext.current
+    val focus=LocalFocusManager.current
+    LaunchedEffect(attempt) {
+        loading=true
+        error=false
+        try {
+            val people=linkedMapOf<String,MattermostUser>()
+            var page=0
+            while(isActive) {
+                val batch=withContext(Dispatchers.IO) { api.directoryPage(token,page) }
+                if(batch.second==0) break
+                batch.first.filter { it.id!=me }.forEach { people[it.id]=it }
+                if(batch.second<100) break
+                page++
+            }
+            users=people.values.sortedBy { it.displayName.lowercase() }
+        } catch(e:kotlinx.coroutines.CancellationException) {throw e}
+        catch(e:Exception) {error=true}
+        finally {loading=false}
+    }
+    val filtered=remember(users,search) {
+        val terms=search.trim().removePrefix("@").split(Regex("\\s+"))
+        users.filter { u ->
+            val text="${u.displayName} ${u.nickname} ${u.username}"
+            terms.all { text.contains(it,true) }
+        }
+    }
+    Column(modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=12.dp)) {
+        ContactSearch(search,onSearch,"Имя или @логин")
+        when {
+            loading -> androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(top=12.dp))
+            error -> TextButton(onClick={attempt++}) {Text("Не удалось загрузить список · Повторить")}
+            filtered.isEmpty() -> Text(if(search.isBlank()) "Нет доступных сотрудников" else "Ничего не найдено",
+                Modifier.padding(vertical=16.dp),color=MaterialTheme.colorScheme.onSurfaceVariant)
+            else -> LazyColumn(Modifier.fillMaxSize().scrollEdges(12.dp,bottom),contentPadding=PaddingValues(top=8.dp,bottom=bottom+8.dp)) {
+                items(filtered,key={it.id}) { user ->
+                    val initials=user.displayName.split(' ').filter { it.isNotBlank() }.take(2)
+                        .joinToString("") { it.take(1) }.uppercase()
+                    var image by remember(user.id) { mutableStateOf<ImageBitmap?>(null) }
+                    LaunchedEffect(user.id) {
+                        delay(160)
+                        image=withContext(Dispatchers.IO) {runCatching {decodeAvatar(api.profileImage(user.id,token))}.getOrNull()}
+                    }
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(enabled=opening==null) {
+                        focus.clearFocus()
+                        val existing=chats.firstOrNull { it.peerId==user.id }
+                        if(existing!=null) onOpen(existing)
+                        else {
+                            opening=user.id
+                            scope.launch {
+                                try {
+                                    val id=withContext(Dispatchers.IO) {api.directChannel(me,user.id,token)}
+                                    onOpen(chats.firstOrNull { it.id==id } ?: ChatItem(id,user.displayName,"","",
+                                        initials=initials,channelId=id,peerId=user.id))
+                                } catch(e:kotlinx.coroutines.CancellationException) {throw e}
+                                catch(e:Exception) {android.widget.Toast.makeText(context,"Не удалось открыть личный чат",android.widget.Toast.LENGTH_SHORT).show()}
+                                finally {opening=null}
+                            }
+                        }
+                    }.padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically) {
+                        ProfileAvatar(initials,image,46)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(user.displayName,fontSize=15.sp,color=MaterialTheme.colorScheme.onSurface,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text("@"+user.username,fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if(opening==user.id) CircularProgressIndicator(Modifier.size(20.dp))
+                        else Icon(Icons.Default.ChatBubbleOutline,"Написать",tint=MaterialTheme.colorScheme.primary)
+                    }
+                    HorizontalDivider(color=MaterialTheme.colorScheme.onSurface.copy(alpha=.08f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContactSearch(search:String,onSearch:(String)->Unit,hint:String) {
+    Surface(Modifier.fillMaxWidth(), shape=CircleShape, border=glassEdge(),
+        color=MaterialTheme.colorScheme.surface.copy(alpha=.76f)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically) {
+            Icon(Icons.Default.Search,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
+            BasicTextField(
+                value=search,onValueChange=onSearch,singleLine=true,
+                modifier=Modifier.weight(1f).padding(horizontal=10.dp,vertical=14.dp),
+                cursorBrush=androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                textStyle=MaterialTheme.typography.bodyLarge.copy(color=MaterialTheme.colorScheme.onSurface),
+                decorationBox={ inner ->
+                    Box {
+                        if(search.isEmpty()) Text(hint,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        inner()
+                    }
+                }
+            )
+            if(search.isNotEmpty()) IconButton(onClick={onSearch("")}) {
+                Icon(Icons.Default.Close,"Очистить поиск",tint=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhoneContactsScreen(modifier: Modifier, bottom: Dp,search:String,onSearch:(String)->Unit) {
     val context = LocalContext.current
     var hasPermission by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED)
     }
-    var search by remember { mutableStateOf("") }
     val contacts = remember { mutableStateListOf<PhoneContact>() }
     var loadError by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
@@ -3008,27 +3085,7 @@ private fun PhoneContactsScreen(modifier: Modifier, bottom: Dp) {
                 Text("Разрешить доступ к контактам", Modifier.padding(14.dp), color = MaterialTheme.colorScheme.onSurface)
             }
         } else {
-            Surface(Modifier.fillMaxWidth(), shape=CircleShape, border=glassEdge(),
-                color=MaterialTheme.colorScheme.surface.copy(alpha=.76f)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Icon(Icons.Default.Search,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
-                    BasicTextField(
-                        value=search,onValueChange={search=it},singleLine=true,
-                        modifier=Modifier.weight(1f).padding(horizontal=10.dp,vertical=14.dp),
-                        cursorBrush=androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-                        textStyle=MaterialTheme.typography.bodyLarge.copy(color=MaterialTheme.colorScheme.onSurface),
-                        decorationBox={ inner ->
-                            Box {
-                                if(search.isEmpty()) Text("Поиск контактов",color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                inner()
-                            }
-                        }
-                    )
-                    if(search.isNotEmpty()) IconButton(onClick={search=""}) {
-                        Icon(Icons.Default.Close,"Очистить поиск",tint=MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
+            ContactSearch(search,onSearch,"Имя или номер телефона")
             if (loadError.isNotBlank()) Text(loadError, Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.error)
             if (isLoading) Text("Загружаем контакты…", Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else if (loadError.isBlank() && filtered.isEmpty()) {
