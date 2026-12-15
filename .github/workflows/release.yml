@@ -35,6 +35,22 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Validate Bolivar Firebase client configuration
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          umask 077
+          python3 - <<'PY'
+          import json, os, pathlib
+          config = json.loads(os.environ["GOOGLE_SERVICES_JSON"])
+          if config.get("project_info", {}).get("project_id") != "bolivar-chat" or "private_key" in config:
+              raise SystemExit("Expected bolivar-chat Android client configuration")
+          packages = [c["client_info"]["android_client_info"]["package_name"] for c in config["client"]]
+          if "ru.example.teamchat" not in packages:
+              raise SystemExit("Missing release client")
+          pathlib.Path("app/google-services.json").write_text(json.dumps(config))
+          PY
+
       - name: Prepare release signing key
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -51,7 +67,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon assembleRelease
+        run: ./gradlew --no-daemon -PbolivarPush=true assembleRelease
 
       - name: Publish APK as a GitHub Release asset
         env:
