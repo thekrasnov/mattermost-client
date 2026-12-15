@@ -137,15 +137,18 @@ class InboxWorker(context:Context,params:androidx.work.WorkerParameters):android
         return try {
             val user=home.user.id
             val requested=inputData.getString("pushChannel")
-            val chats=if(requested==null) home.chats else home.chats.filter { it.id==requested }
-            if(chats.isEmpty()) return Result.success()
-            val counts=api.unreadCounts(user,chats.map { it.id },token)
-            val changed=chats.filter { (counts[it.id] ?: 0)>0 }
-            val latest=api.latestPosts(changed.map { it.id },user,token)
+            val ids=if(requested==null) home.chats.map { it.id } else listOf(requested)
+            val counts=api.unreadCounts(user,ids,token)
+            val changed=ids.filter { (counts[it] ?: 0)>0 }
+            val latest=api.latestPosts(changed,user,token)
             if(isStopped || store.readToken()!=token || store.serverUrl!=server) return Result.success()
-            for(chat in changed) {
-                val post=latest[chat.id] ?: continue
-                if(requested!=null || post.createAt>chat.lastActivityAt) notifyOnce(applicationContext,user,chat.id,chat.name,counts.getValue(chat.id),post)
+            if(requested!=null && runAttemptCount<3 &&
+                (requested !in counts || (requested in changed && requested !in latest))) return Result.retry()
+            for(id in changed) {
+                val post=latest[id] ?: continue
+                val chat=home.chats.firstOrNull { it.id==id }
+                if(requested!=null || post.createAt>(chat?.lastActivityAt ?: 0L))
+                    notifyOnce(applicationContext,user,id,chat?.name ?: "ГК Боливар",counts.getValue(id),post)
             }
             Result.success()
         } catch(e:Exception) { Result.retry() }
