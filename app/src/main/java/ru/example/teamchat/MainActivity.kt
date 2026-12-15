@@ -432,6 +432,7 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(MESSAGE_NOTIFICATION_CHANNEL, "Сообщения", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    setShowBadge(true)
                     description = "Новые сообщения в чатах Mattermost"
                 }
             )
@@ -651,6 +652,15 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
         observer.addOnWindowFocusChangeListener(listener)
         onDispose { if(observer.isAlive) observer.removeOnWindowFocusChangeListener(listener) }
     }
+    LaunchedEffect(sessionToken,currentUser?.id) {
+        val badgeToken=sessionToken ?: return@LaunchedEffect
+        if(currentUser==null) return@LaunchedEffect
+        snapshotFlow { serverChats.associate { it.id to it.unread } }.collectLatest { counts ->
+            withContext(Dispatchers.IO) {
+                if(sessionStore.readToken()==badgeToken) syncBadges(context,counts)
+            }
+        }
+    }
     LaunchedEffect(cache,currentUser?.id) {
         val storage=cache ?: return@LaunchedEffect
         val user=currentUser ?: return@LaunchedEffect
@@ -760,7 +770,6 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                 if(!visible && post!=null && count>0 && (count>old.unread || post.createAt>old.lastActivityAt)) {
                     notifyOnce(context,userId,id,old.name,count,post)
                 }
-                syncBadge(context,id,if(visible) 0 else count)
                 serverChats[index]=old.copy(unread=if(visible) 0 else count,preview=post?.preview ?: old.preview,
                     time=post?.time ?: old.time,lastActivityAt=post?.createAt ?: old.lastActivityAt)
             }
@@ -1272,7 +1281,13 @@ private fun MainSection(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                Icon(icon, contentDescription = label, tint = if (selected) navSelectedColor else navTextColor, modifier = Modifier.size(19.dp))
+                                val total=if(label=="Чаты") chats.sumOf { it.unread.coerceAtLeast(0) } else 0
+                                androidx.compose.material3.BadgedBox(badge={
+                                    if(total>0) Badge { Text(if(total>99) "99+" else total.toString()) }
+                                }) {
+                                    Icon(icon,contentDescription=if(total>0) "Чаты, непрочитанных: $total" else label,
+                                        tint=if(selected) navSelectedColor else navTextColor,modifier=Modifier.size(19.dp))
+                                }
                                 Spacer(Modifier.height(2.dp))
                                 Text(label, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     color = if (selected) navSelectedColor else navTextColor,

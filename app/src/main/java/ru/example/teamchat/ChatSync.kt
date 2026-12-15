@@ -158,6 +158,7 @@ internal fun cancelInbox(context:Context) {
     androidx.work.WorkManager.getInstance(context).cancelUniqueWork("bolivar-fcm")
     context.getSystemService(android.app.NotificationManager::class.java).cancelAll()
     context.getSharedPreferences("inbox_events",0).edit().clear().apply()
+    context.getSharedPreferences("badge_counts",0).edit().clear().apply()
 }
 
 class InboxWorker(context:Context,params:androidx.work.WorkerParameters):androidx.work.Worker(context,params) {
@@ -183,6 +184,8 @@ class InboxWorker(context:Context,params:androidx.work.WorkerParameters):android
                 if(requested!=null || post.createAt>(chat?.lastActivityAt ?: 0L))
                     notifyOnce(applicationContext,user,id,chat?.name ?: "ГК Боливар",counts.getValue(id),post)
             }
+            if(!isStopped && store.readToken()==token)
+                syncBadges(applicationContext,counts,home.chats.associate { it.id to it.unread })
             Result.success()
         } catch(e:Exception) { Result.retry() }
     }

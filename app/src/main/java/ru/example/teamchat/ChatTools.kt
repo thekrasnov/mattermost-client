@@ -49,18 +49,65 @@ private fun chooseSound(ctx:Context,id:String,uri:Uri?,name:String) {
     runCatching { RingtoneManager.getRingtone(ctx,uri)?.play() }
 }
 
-// Launchers derive the badge from active notifications. Update them silently
-// when a different client reads a conversation.
-internal fun syncBadge(ctx:Context,id:String,count:Int) {
+// Keep each live notification's own count. A silent notification covers
+// only unread chats without a live notification, avoiding double counting.
+private const val TOTAL_TAG = "unread-remainder"
+private const val TOTAL_CHANNEL = "unread-count"
+
+@Synchronized
+internal fun syncBadges(ctx:Context, updates:Map<String,Int>, fallback:Map<String,Int>?=null) {
     val manager=ctx.getSystemService(NotificationManager::class.java)
-    val key=id.hashCode()
+    if(!manager.areNotificationsEnabled()) return
     runCatching {
-        val old=manager.activeNotifications.firstOrNull { it.id==key }?.notification ?: return
-        if(count==0) manager.cancel(key)
-        else if(count>0 && old.number!=count) {
-            val revised=Notification.Builder.recoverBuilder(ctx,old).setOnlyAlertOnce(true).setNumber(count).build()
-            manager.notify(key,revised)
+        // Each push refreshes just its own channel. Merge with the last full snapshot.
+        val prefs=ctx.getSharedPreferences("badge_counts",0)
+        val counts=if(fallback==null) updates else {
+            val saved=prefs.all.mapValues { it.value as? Int ?: 0 }
+            fallback + saved + updates
         }
+        val editor=prefs.edit().clear()
+        for((id,n) in counts) editor.putInt(id,n)
+        editor.apply()
+        val active=manager.activeNotifications
+        val messages=active.filter { it.tag==null && it.notification.category==Notification.CATEGORY_MESSAGE }.associateBy { it.id }
+        var missing=0
+        for((id,raw) in counts) {
+            val count=if(id==visibleChannel) 0 else raw
+            val key=id.hashCode()
+            val old=messages[key]?.notification
+            if(count<=0) {
+                if(old!=null) manager.cancel(key)
+                continue
+            }
+            val channel=manager.getNotificationChannel(soundChannel(ctx,id,"mattermost_messages"))
+            if(channel==null || !channel.canShowBadge() || channel.importance==NotificationManager.IMPORTANCE_NONE) continue
+            if(old==null) missing+=count
+            else if(old.number!=count) manager.notify(key,Notification.Builder.recoverBuilder(ctx,old)
+                .setOnlyAlertOnce(true).setNumber(count).build())
+        }
+        val previous=active.firstOrNull { it.tag==TOTAL_TAG }?.notification
+        if(missing==0) {
+            if(previous!=null) manager.cancel(TOTAL_TAG,0)
+            return
+        }
+        if(previous?.number==missing) return
+        manager.createNotificationChannel(NotificationChannel(TOTAL_CHANNEL,"Счётчик непрочитанных",NotificationManager.IMPORTANCE_LOW).apply {
+            setShowBadge(true)
+            setSound(null,null)
+            enableVibration(false)
+        })
+        val intent=Intent(ctx,MainActivity::class.java).apply {
+            flags=Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            action="ru.example.teamchat.UNREAD"
+        }
+        val open=android.app.PendingIntent.getActivity(ctx,0,intent,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+        manager.notify(TOTAL_TAG,0,Notification.Builder(ctx,TOTAL_CHANNEL)
+            .setSmallIcon(android.R.drawable.sym_action_chat).setContentTitle("ГК Боливар")
+            .setContentText("Непрочитанных без отдельных уведомлений: $missing")
+            .setNumber(missing).setOnlyAlertOnce(true).setShowWhen(false)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open)
+            .setAutoCancel(true).build())
     }
 }
 
