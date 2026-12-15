@@ -297,7 +297,11 @@ private val symbols = buildMap {
     }
 }
 private val shortcode = Regex("```[\\s\\S]*?```|`[^`\\n]*`|https?://\\S+|:([a-zA-Z0-9_+-]+):")
+private val messageToken = Regex(shortcode.pattern + """|(?<![\p{L}\p{N}_*\\])\*\*([^*\n]+)\*\*(?![\p{L}\p{N}_*])|(?<![\p{L}\p{N}_*\\])\*([0-9][0-9 .,:%/-]*)\*(?![\p{L}\p{N}_*])""")
+
 internal fun String.displayEmoji(): String {
-    if (indexOf(':') < 0) return this
-    return shortcode.replace(this) { symbols[it.groupValues[1]] ?: it.value }
+    if (':' !in this && '*' !in this) return this
+    return messageToken.replace(this) { m ->
+        m.groups[2]?.value ?: m.groups[3]?.value ?: symbols[m.groupValues[1]] ?: m.value
+    }
 }
