@@ -615,6 +615,42 @@ internal class MattermostApi(baseUrl: String) {
             .ifBlank { json.optString("nickname").ifBlank { json.optString("username") } }
     )
 
+    private val callsPath="/plugins/com.mattermost.calls"
+    fun decline(channel:String,token:String) {
+        request("POST","$callsPath/calls/$channel/decline",token,JSONObject())
+    }
+    fun activeIncoming(chat:ChatItem,me:String,token:String):String? {
+        val peer=chat.peerId ?: return null
+        val data=JSONObject(request("GET","$callsPath/${chat.id}",token).body)
+        val call=data.optJSONObject("call") ?: return null
+        if(call.optString("owner_id")!=peer || call.optJSONObject("dismissed_notification")?.optBoolean(me)==true) return null
+        val sessions=call.optJSONArray("sessions") ?: return null
+        if((0 until sessions.length()).any { sessions.optJSONObject(it)?.optString("user_id")==me }) return null
+        return call.optString("id").takeIf { it.isNotBlank() && System.currentTimeMillis()-call.optLong("start_at") in -10000L..45000L }
+    }
+    fun ice(token:String):List<org.webrtc.PeerConnection.IceServer> {
+        val cfg=JSONObject(request("GET","$callsPath/config",token).body)
+        val list=mutableListOf<org.webrtc.PeerConnection.IceServer>()
+        fun append(array:JSONArray?) {
+            if(array==null) return
+            for(i in 0 until array.length()) {
+                val obj=array.optJSONObject(i)
+                val urls=obj?.optJSONArray("urls") ?: JSONArray().put(obj?.optString("urls") ?: array.optString(i))
+                for(j in 0 until urls.length()) {
+                    val url=urls.optString(j)
+                    if(url.substringBefore(':') !in listOf("stun","turn","turns","stuns")) continue
+                    list.add(org.webrtc.PeerConnection.IceServer.builder(url)
+                        .setUsername(obj?.optString("username").orEmpty())
+                        .setPassword(obj?.optString("credential").orEmpty()).createIceServer())
+                }
+            }
+        }
+        append(cfg.optJSONArray("ICEServersConfigs"))
+        if(list.isEmpty()) append(cfg.optJSONArray("ICEServers"))
+        if(cfg.optBoolean("NeedsTURNCredentials")) append(JSONArray(request("GET","$callsPath/turn-credentials",token).body))
+        return list
+    }
+
     fun bolivar(token:String):String {
         val teams=JSONArray(request("GET","/api/v4/users/me/teams",token).body)
         return (0 until teams.length()).map { teams.getJSONObject(it) }

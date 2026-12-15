@@ -21,8 +21,8 @@ android {
         applicationId = "ru.example.teamchat"
         minSdk = 26
         targetSdk = 37
-        versionCode = 27
-        versionName = "0.6.21"
+        versionCode = 28
+        versionName = "0.6.22"
     }
 
     signingConfigs {
@@ -50,6 +50,7 @@ android {
 }
 
 dependencies {
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
     for (module in listOf("camera-camera2","camera-lifecycle","camera-video","camera-view")) {
         implementation("androidx.camera:$module:1.4.2")
     }

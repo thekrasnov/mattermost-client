@@ -703,6 +703,16 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                     liveChanges(serverUrl,token).collect { event ->
                         if(event.socket!=null) extras.socket=event.socket
                         val id=event.channelId
+                        if(event.type=="call_start") {
+                            val caller=serverChats.firstOrNull { it.id==id && it.peerId==event.user && event.user!=userId }
+                            if(caller!=null) VoiceCalls.incoming(context,Line(caller,serverUrl,token,userId,event.status))
+                            return@collect
+                        }
+                        if(event.type in listOf("call_end","user_joined","user_left")) {
+                            if(VoiceCalls.ringing && VoiceCalls.line?.chat?.id==id &&
+                                (event.type=="call_end" || event.type=="user_left" || event.user==userId)) VoiceCalls.end()
+                            return@collect
+                        }
                         if(event.type=="status_change") {
                             if(event.user.isNotEmpty()) extras.statuses[event.user]=event.status
                             return@collect
@@ -1020,6 +1030,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
     }
 
     MaterialTheme(colorScheme = appColorScheme) {
+        CallScreen(sessionToken,serverUrl)
         AnimatedContent(
             targetState = selectedChat,
             transitionSpec = {
@@ -2415,7 +2426,7 @@ private fun ConversationScreen(
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
                 actions = {
-                    if(chat.peerId!=null && chat.channelId!=null) CallButton(serverUrl,chat.channelId)
+                    if(chat.peerId!=null && chat.channelId!=null && sessionToken!=null && currentUserId!=null) CallButton(chat,serverUrl,sessionToken,currentUserId)
                     IconButton(onClick={toolsMenu="search"}) {Icon(Icons.Default.Search,"Поиск в переписке")}
                     IconButton(onClick={toolsMenu="menu"}) {Icon(Icons.Default.MoreVert,"Настройки чата и закреплённые сообщения")}
                 },

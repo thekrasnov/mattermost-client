@@ -1,6 +1,5 @@
 package ru.example.teamchat
 
-import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import android.widget.VideoView
@@ -139,17 +138,6 @@ internal fun Mentions(server:String,token:String,id:String,draft:String,change:(
     People(server,token,id,match.groupValues[1],emptyList(),null) {
         change(draft.substringBeforeLast('@')+"@"+it.username+" ")
     }
-}
-
-@Composable
-internal fun CallButton(server:String,channel:String) {
-    val ctx=LocalContext.current
-    IconButton(onClick={
-        val url=server.trimEnd('/')+"/bolivar/channels/"+Uri.encode(channel)+"?join_call=true"
-        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url))) }.onFailure {
-            Toast.makeText(ctx,"Не удалось открыть звонок",Toast.LENGTH_LONG).show()
-        }
-    }) { Icon(Icons.Default.Call,"Позвонить через браузер") }
 }
 
 @Composable

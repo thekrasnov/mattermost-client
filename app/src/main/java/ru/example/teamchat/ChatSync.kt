@@ -80,6 +80,8 @@ internal class ChatCache(context: Context, token: String, server: String) {
     fun removeChunk(key:String) { file(key).delete() }
     fun drafts() = read("drafts",Drafts::class.java)?.entries.orEmpty()
     fun saveDrafts(values:Map<String,String>) = save("drafts",Drafts(values))
+    fun calls()=read("calls",Array<CallRecord>::class.java)?.toList().orEmpty()
+    fun recordCall(record:CallRecord)=synchronized(lock) { save("calls",(listOf(record)+calls()).take(100)) }
     fun home() = read("home",SavedHome::class.java)
     fun saveHome(value:SavedHome) = save("home",value)
     fun loadMessages(id:String) = read("chat:"+id,Array<MessageItem>::class.java)?.toList().orEmpty()
@@ -108,6 +110,12 @@ internal fun liveChanges(server:String,token:String) = callbackFlow<ChatEvent> {
             val packet=runCatching { JSONObject(text) }.getOrNull() ?: return
             if(packet.optString("status")=="FAIL" && packet.optInt("seq_reply")==1) { channel.close(); return }
             when(packet.optString("event")) {
+                "custom_com.mattermost.calls_call_start","custom_com.mattermost.calls_call_end","custom_com.mattermost.calls_user_joined","custom_com.mattermost.calls_user_left" -> {
+                    val data=packet.optJSONObject("data") ?: return
+                    val channelId=data.optString("channelID").ifBlank { packet.optJSONObject("broadcast")?.optString("channel_id").orEmpty() }
+                    trySend(ChatEvent(channelId,packet.optString("event").removePrefix("custom_com.mattermost.calls_"),
+                        data.optString("owner_id").ifBlank { data.optString("user_id") },data.optString("id")))
+                }
                 "hello" -> trySend(ChatEvent("*",socket=webSocket))
                 "typing","status_change" -> {
                     val data=packet.optJSONObject("data") ?: return
@@ -171,6 +179,12 @@ class InboxWorker(context:Context,params:androidx.work.WorkerParameters):android
         return try {
             val user=home.user.id
             val requested=inputData.getString("pushChannel")
+            if(requested!=null) {
+                val chat=home.chats.firstOrNull { it.id==requested && it.peerId!=null }
+                if(chat!=null) runCatching { api.activeIncoming(chat,user,token) }.getOrNull()?.let { id ->
+                    VoiceCalls.incoming(applicationContext,Line(chat,server,token,user,id))
+                }
+            }
             val ids=if(requested==null) home.chats.map { it.id } else listOf(requested)
             val counts=api.unreadCounts(user,ids,token)
             val changed=ids.filter { (counts[it] ?: 0)>0 }
