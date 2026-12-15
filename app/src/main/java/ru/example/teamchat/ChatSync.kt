@@ -114,7 +114,9 @@ internal fun liveChanges(server:String,token:String) = callbackFlow<ChatEvent> {
                     val id=packet.optJSONObject("broadcast")?.optString("channel_id").orEmpty().ifBlank { data.optString("channel_id") }
                     trySend(ChatEvent(id,packet.optString("event"),data.optString("user_id"),data.optString("status")))
                 }
-                "posted","post_edited","post_deleted","reaction_added","reaction_removed","channel_viewed","user_added","user_removed" -> {
+                "channel_created", "direct_added", "group_added", "user_added" ->
+                    trySend(ChatEvent("*", packet.optString("event")))
+                "posted","post_edited","post_deleted","reaction_added","reaction_removed","channel_viewed","user_removed" -> {
                     val id=packet.optJSONObject("broadcast")?.optString("channel_id").orEmpty()
                     trySend(ChatEvent(id.ifBlank { "*" },packet.optString("event")))
                 }

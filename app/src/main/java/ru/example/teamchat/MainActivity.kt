@@ -343,7 +343,7 @@ internal data class MessageItem(
     val pinned:Boolean = false,
     val reactions: Map<String, Set<String>> = emptyMap()
 ) {
-    fun summary() = text.ifBlank { attachments.firstOrNull()?.name ?: "Вложение" }
+    fun summary() = text.displayEmoji().ifBlank { attachments.firstOrNull()?.name ?: "Вложение" }
 }
 
 private val quickEmoji = linkedMapOf("+1" to "👍", "heart" to "❤️", "joy" to "😂", "fire" to "🔥", "clap" to "👏", "eyes" to "👀")
@@ -384,7 +384,7 @@ internal fun postNewMessageNotification(context: android.content.Context, channe
     val notification = Notification.Builder(context, soundChannel(context,channelId,MESSAGE_NOTIFICATION_CHANNEL))
         .setSmallIcon(android.R.drawable.sym_action_chat)
         .setContentTitle(title)
-        .setContentText(preview?.takeIf { it.isNotBlank() } ?: if (newCount == 1) "Новое сообщение" else "Новых сообщений: $newCount")
+        .setContentText(preview?.displayEmoji()?.takeIf { it.isNotBlank() } ?: if (newCount == 1) "Новое сообщение" else "Новых сообщений: $newCount")
         .setNumber(newCount.coerceAtLeast(1))
         .setBadgeIconType(Notification.BADGE_ICON_SMALL)
         .setVisibility(Notification.VISIBILITY_PRIVATE)
@@ -736,9 +736,11 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                 refresh++
                 context.getSystemService(NotificationManager::class.java).cancel(active.hashCode())
             }
-            if(ids.any { key -> key!="*" && serverChats.none { it.id==key } }) {
-                val fresh=withContext(Dispatchers.IO) { runCatching { api.channels(userId,token) }.getOrNull() }
+            val knownIds = serverChats.mapTo(mutableSetOf()) { it.id }
+            if ("*" in ids || ids.any { it !in knownIds }) {
+                val fresh=withContext(Dispatchers.IO) { runCatching { api.channels(userId,token,knownIds) }.getOrNull() }
                 fresh?.filter { channel -> serverChats.none { it.id==channel.id } }?.forEach { channel ->
+                    ids.add(channel.id)
                     val name=channel.displayName.ifBlank { channel.name }
                     serverChats.add(ChatItem(channel.id,name,"","",0,name.take(2).uppercase(),channel.type=="O" || channel.type=="P",channel.id,channel.peer(userId),channel.lastPostAt))
                 }
@@ -1738,7 +1740,7 @@ private fun ChatRow(chat: ChatItem, extras: ChatExtras, pinned: Boolean, onClick
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val typing=extras.typing.containsKey(chat.id)
                 val unsent=extras.drafts[chat.id]?.takeIf { it.isNotBlank() }
-                Text(if(typing) "Печатает…" else if(unsent!=null) "Черновик: $unsent" else chat.preview, fontSize = 15.sp, color = if(typing || unsent!=null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(if(typing) "Печатает…" else if(unsent!=null) "Черновик: $unsent" else chat.preview.displayEmoji(), fontSize = 15.sp, color = if(typing || unsent!=null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (chat.unread > 0) {
                     Spacer(Modifier.width(8.dp))
                     Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(chat.unread.toString(), color = MaterialTheme.colorScheme.onPrimary) }
@@ -2682,7 +2684,7 @@ private fun ConversationScreen(
                             if (textOnly) {
                                 Text(
                                     buildAnnotatedString {
-                                        append(message.text)
+                                        append(message.text.displayEmoji())
                                         append("  ")
                                         withStyle(SpanStyle(fontSize = 12.sp, color = ink.copy(alpha=.92f))) {
                                             append(message.time)
@@ -2715,7 +2717,7 @@ private fun ConversationScreen(
                                     )
                                 } else {
                                     if (message.text.isNotBlank()) {
-                                        Text(message.text, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, lineHeight = 21.sp)
+                                        Text(message.text.displayEmoji(), color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, lineHeight = 21.sp)
                                     }
                                     message.attachments.forEach { attachment ->
                                         AttachmentMessageBubble(attachment, serverUrl, sessionToken ?: return@forEach)
@@ -2744,7 +2746,7 @@ private fun ConversationScreen(
                                 Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                                     group.forEach { (name,users) ->
                                         val mine=currentUserId!=null && currentUserId in users
-                                        Text((quickEmoji[name] ?: ":$name:")+" "+users.size, color=ink,fontSize=14.sp,maxLines=1,
+                                        Text((quickEmoji[name] ?: ":$name:".displayEmoji())+" "+users.size, color=ink,fontSize=14.sp,maxLines=1,
                                             modifier=Modifier.padding(top=4.dp).clip(CircleShape).background(ink.copy(alpha=if(mine) .25f else .10f)).clickable { react(message,name) }.padding(horizontal=8.dp,vertical=5.dp))
                                     }
                                 }

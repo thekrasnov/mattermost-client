@@ -96,7 +96,7 @@ internal fun ChatTools(page:String,server:String,token:String,channel:String,mes
             var before=""
             while(isActive) {
                 val batch=withContext(Dispatchers.IO) {api.history(channel,token,pins,before)}
-                for(hit in batch) if(pins || hit.text.contains(term,true)) found[hit.id]=hit
+                for(hit in batch) if(pins || hit.text.contains(term,true) || hit.text.displayEmoji().contains(term,true)) found[hit.id]=hit
                 results=found.values.toList()
                 if(pins || batch.isEmpty() || batch.last().id==before) break
                 before=batch.last().id
@@ -112,7 +112,7 @@ internal fun ChatTools(page:String,server:String,token:String,channel:String,mes
         text={Column(Modifier.fillMaxWidth()) {
             when {
                 detail!=null -> {
-                    LazyColumn(Modifier.heightIn(max=320.dp)) {item { Text(detail.text) }}
+                    LazyColumn(Modifier.heightIn(max=320.dp)) {item { Text(detail.text.displayEmoji()) }}
                     if(messages.any {it.postId==detail.id}) TextButton(onClick={change("");jump(detail.id)}) {Text("Перейти к сообщению")}
                     if(pins) TextButton(onClick={scope.launch {
                         try {
@@ -145,7 +145,7 @@ internal fun ChatTools(page:String,server:String,token:String,channel:String,mes
                         items(results,key={it.id}) { hit ->
                             Column(Modifier.fillMaxWidth().clickable { selected=hit }.padding(vertical=10.dp)) {
                                 Text(SimpleDateFormat("dd.MM.yyyy HH:mm",Locale.getDefault()).format(Date(hit.time)),fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
-                                Text(hit.text,maxLines=3)
+                                Text(hit.text.displayEmoji(),maxLines=3)
                             }
                             HorizontalDivider()
                         }
@@ -155,4 +155,149 @@ internal fun ChatTools(page:String,server:String,token:String,channel:String,mes
             if(error.isNotEmpty()) Text(error,color=MaterialTheme.colorScheme.error)
         }},
         confirmButton={TextButton(onClick={if(detail!=null) selected=null else change("")}) {Text(if(detail!=null) "Назад" else "Закрыть")}})
+}
+
+private val symbols = buildMap {
+    for (row in """
+🌐 globe_with_meridians
+🌍 earth_africa
+🌎 earth_americas
+🌏 earth_asia
+🎮 video_game
+🕹️ joystick
+🎯 dart
+🖥️ desktop_computer desktop
+💻 computer laptop
+📱 iphone mobile_phone
+📞 telephone_receiver
+☎️ phone telephone
+📊 bar_chart
+📈 chart_with_upwards_trend
+📉 chart_with_downwards_trend
+📋 clipboard
+📝 memo pencil
+📄 page_facing_up
+📁 file_folder
+📂 open_file_folder
+📅 date calendar
+🕒 clock3
+⏰ alarm_clock
+⏱️ stopwatch
+⏳ hourglass_flowing_sand
+📌 pushpin
+📍 round_pushpin
+📎 paperclip
+🔗 link
+🔍 mag
+🔎 mag_right
+🔔 bell
+🔕 no_bell
+📣 mega
+📢 loudspeaker
+📡 satellite_antenna
+📶 signal_strength
+🔒 lock
+🔓 unlock
+🛡️ shield
+🛠️ hammer_and_wrench
+🔧 wrench
+⚙️ gear
+🤖 robot robot_face
+👤 bust_in_silhouette
+👥 busts_in_silhouette
+🏢 office
+🏠 house
+🏆 trophy
+🥇 first_place_medal 1st_place_medal
+🥈 second_place_medal 2nd_place_medal
+🥉 third_place_medal 3rd_place_medal
+🔝 top
+🔢 1234
+1️⃣ one
+2️⃣ two
+3️⃣ three
+4️⃣ four
+5️⃣ five
+6️⃣ six
+7️⃣ seven
+8️⃣ eight
+9️⃣ nine
+0️⃣ zero
+⚠️ warning
+🚨 rotating_light
+🚫 no_entry_sign
+⛔ no_entry
+🛑 stop_sign octagonal_sign
+❌ x
+❎ negative_squared_cross_mark
+✅ white_check_mark
+✔️ heavy_check_mark
+☑️ ballot_box_with_check
+ℹ️ information_source
+❗ exclamation heavy_exclamation_mark
+❓ question
+‼️ bangbang
+🔴 red_circle
+🟡 yellow_circle large_yellow_circle
+🟢 green_circle large_green_circle
+🟠 orange_circle large_orange_circle
+🔵 large_blue_circle blue_circle
+🔹 small_blue_diamond
+🔸 small_orange_diamond
+➡️ arrow_right
+⬅️ arrow_left
+⬆️ arrow_up
+⬇️ arrow_down
+🔄 arrows_counterclockwise
+⚡ zap
+💡 bulb
+🚀 rocket
+🚗 car red_car
+🔥 fire
+⭐ star
+🎉 tada
+💯 100
+👍 +1 thumbsup
+👎 -1 thumbsdown
+🙏 pray
+👏 clap
+🤝 handshake
+👌 ok_hand
+👋 wave
+💪 muscle
+👀 eyes
+👉 point_right
+👇 point_down
+❤️ heart red_heart
+💚 green_heart
+💙 blue_heart
+😁 grin
+😀 grinning
+😃 smiley
+😄 smile
+😊 blush
+🙂 slightly_smiling_face
+😉 wink
+😂 joy
+🤣 rofl rolling_on_the_floor_laughing
+😅 sweat_smile
+😎 sunglasses
+😍 heart_eyes
+😘 kissing_heart
+🤔 thinking thinking_face
+😢 cry
+😭 sob
+😡 rage
+😮 open_mouth
+🤷 shrug
+🤦 facepalm
+""".trim().lines()) {
+        val fields = row.split(' ')
+        for (alias in fields.drop(1)) put(alias, fields.first())
+    }
+}
+private val shortcode = Regex("```[\\s\\S]*?```|`[^`\\n]*`|https?://\\S+|:([a-zA-Z0-9_+-]+):")
+internal fun String.displayEmoji(): String {
+    if (indexOf(':') < 0) return this
+    return shortcode.replace(this) { symbols[it.groupValues[1]] ?: it.value }
 }

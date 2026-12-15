@@ -212,7 +212,7 @@ internal class MattermostApi(baseUrl: String) {
         return bytes
     }
 
-    fun channels(userId: String, token: String): List<MattermostChannel> {
+    fun channels(userId: String, token: String, knownIds: Set<String>? = null): List<MattermostChannel> {
         val teams = JSONArray(request("GET", "/api/v4/users/me/teams", token = token).body)
         val channels = linkedMapOf<String, MattermostChannel>()
         for (index in 0 until teams.length()) {
@@ -235,6 +235,11 @@ internal class MattermostApi(baseUrl: String) {
             }
         }
 
+        // Incremental discovery resolves names only for newly joined channels.
+        if (knownIds != null) {
+            channels.keys.removeAll(knownIds)
+            if (channels.isEmpty()) return emptyList()
+        }
         // Mattermost uses the two member IDs as the technical name of a direct channel.
         // Resolve the other member once in a batch so the UI can show their display name.
         val directUserIds = channels.values
@@ -243,7 +248,7 @@ internal class MattermostApi(baseUrl: String) {
             .distinct()
         val directUsers = if (directUserIds.isEmpty()) emptyMap() else
             runCatching { usersByIds(directUserIds, token) }.getOrDefault(emptyMap())
-        val unreadCounts = unreadCounts(userId, channels.keys.toList(), token)
+        val unreadCounts = if (knownIds == null) unreadCounts(userId, channels.keys.toList(), token) else emptyMap()
 
         return channels.values.map { channel ->
             val displayName = if (channel.type == "D") {
