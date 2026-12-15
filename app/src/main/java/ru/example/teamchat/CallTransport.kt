@@ -147,7 +147,7 @@ internal class CallTransport(
         pc.addTrack(track,listOf("microphone"))
         pc.createOffer(observer(),MediaConstraints())
     }
-    private fun observer(done:()->Unit={})=object:SdpObserver {
+    private fun observer(done:()->Unit={}):SdpObserver=object:SdpObserver {
         override fun onCreateSuccess(s:SessionDescription)=dispatch {
             peer?.setLocalDescription(observer {
                 val msg=JSONObject().put("type",s.type.canonicalForm()).put("sdp",s.description)
