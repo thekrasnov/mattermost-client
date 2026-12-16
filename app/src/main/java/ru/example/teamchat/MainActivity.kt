@@ -1,4 +1,5 @@
 package ru.example.teamchat
+import androidx.compose.runtime.key
 import androidx.compose.material.icons.filled.Work
 
 import android.Manifest
@@ -2042,7 +2043,7 @@ private fun ConversationScreen(
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     if(mode!="edit") Text(item.summary(),maxLines=3,overflow=TextOverflow.Ellipsis)
                     when(mode) {
-                        "edit" -> OutlinedTextField(value,{value=it},maxLines=6)
+                        "edit" -> MessageInput(value, Modifier.fillMaxWidth().padding(8.dp), 6) { value = it }
                         "delete" -> Text("Сообщение будет удалено для всех участников.")
                     }
                 }
@@ -2517,11 +2518,11 @@ private fun ConversationScreen(
             ) {
                 Surface(
                     modifier = Modifier.weight(1f),
-                    shape = CircleShape, border = glassEdge(),
+                    shape = RoundedCornerShape(24.dp), border = glassEdge(),
                     color = MaterialTheme.colorScheme.surface.copy(alpha=.61f)
                 ) {
                     Row(
-                        modifier = Modifier.height(48.dp).padding(horizontal = 4.dp),
+                        modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(onClick = { showEmojiPicker = !showEmojiPicker }, modifier = Modifier.size(40.dp)) {
@@ -2532,19 +2533,11 @@ private fun ConversationScreen(
                         } else if (isUploadingVoice) {
                             Text(uploadStatus.ifBlank { "Отправляем…" }, Modifier.weight(1f).padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                         } else {
-                            BasicTextField(
-                                value = draft,
-                                onValueChange = { extras.change(chat.id,it) },
-                                modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 12.dp),
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                                decorationBox = { inner ->
-                                    Box {
-                                        if (draft.isEmpty()) Text("Сообщение", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                                        inner()
-                                    }
+                            key(chat.id) {
+                                MessageInput(draft, Modifier.weight(1f).padding(horizontal = 4.dp), 4) {
+                                    extras.change(chat.id, it)
                                 }
-                            )
+                            }
                         }
                         IconButton(
                             onClick = {
