@@ -2741,7 +2741,7 @@ private fun ConversationScreen(
                             if (textOnly) {
                                 Text(
                                     buildAnnotatedString {
-                                        append(message.text.displayEmoji())
+                                        append(chatLinks(message.text,context))
                                         append("  ")
                                         withStyle(SpanStyle(fontSize = 12.sp, color = ink.copy(alpha=.92f))) {
                                             append(message.time)
@@ -2774,7 +2774,7 @@ private fun ConversationScreen(
                                     )
                                 } else {
                                     if (message.text.isNotBlank()) {
-                                        Text(message.text.displayEmoji(), color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, lineHeight = 21.sp)
+                                        Text(chatLinks(message.text,context), color = ink, fontSize = 16.sp, lineHeight = 21.sp)
                                     }
                                     message.attachments.forEach { attachment ->
                                         AttachmentMessageBubble(attachment, serverUrl, sessionToken ?: return@forEach)
