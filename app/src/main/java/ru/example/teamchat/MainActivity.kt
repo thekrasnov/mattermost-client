@@ -2299,8 +2299,12 @@ private fun ConversationScreen(
             runCatching { MattermostApi(serverUrl).posts(channelId,userId,token,trackReadStatus = !chat.isChannel) }
         }
         result.onSuccess { loaded ->
-            if(messages.toList()==before) {
-                if(messages!=loaded) { messages.clear(); messages.addAll(loaded) }
+            val current = messages.toList()
+            if (current == before || (current.size == before.size && current.indices.all { i ->
+                    current[i].copy(read = before[i].read) == before[i]
+                })) {
+                val merged = if (chat.isChannel) loaded else mergeReadMarks(loaded, current, userId)
+                if (current != merged) { messages.clear(); messages.addAll(merged) }
             }
             if(messageError.startsWith("Нет связи")) messageError=""
         }.onFailure { error ->
@@ -2326,7 +2330,8 @@ private fun ConversationScreen(
         val token = sessionToken ?: return@LaunchedEffect
         val userId = currentUserId ?: return@LaunchedEffect
         while (true) {
-            delay(10_000)
+            delay(5_000)
+            if (messages.none { it.mine && !it.read && it.createdAt > 0L }) continue
             val lastViewedAt = withContext(Dispatchers.IO) {
                 MattermostApi(serverUrl).otherMembersLastViewedAt(channelId, userId, token)
             }
@@ -2707,8 +2712,13 @@ private fun ConversationScreen(
                                     onHorizontalDrag={ _,dx -> distance=(distance+dx).coerceIn(-threshold*1.35f,threshold*1.35f) },
                                     onDragCancel={distance=0f},
                                     onDragEnd={
-                                        if(distance>=threshold && message.postId.isNotBlank()) reply=message
-                                        else if(distance<=-threshold) choose(message,"forward")
+                                        if (!busy && message.postId.isNotBlank()) {
+                                            when (messageSwipe(distance, threshold)) {
+                                                MessageSwipe.REPLY -> { showEmojiPicker=false; reply=message }
+                                                MessageSwipe.FORWARD -> choose(message,"forward")
+                                                MessageSwipe.NONE -> Unit
+                                            }
+                                        }
                                         distance=0f
                                     }
                                 )
@@ -2742,8 +2752,8 @@ private fun ConversationScreen(
                                         if (message.mine) {
                                             append(" ")
                                             withStyle(SpanStyle(
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
                                                 color = ink
                                             )) {
                                                 append(if (message.read) "✓✓" else "✓")
@@ -2783,7 +2793,7 @@ private fun ConversationScreen(
                                             Text(
                                                 if (message.read) "✓✓" else "✓",
                                                 fontSize = 11.sp,
-                                                letterSpacing = (-2).sp,
+                                                letterSpacing = 0.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = if (message.read) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
