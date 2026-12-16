@@ -176,7 +176,7 @@ internal fun ChatTools(page:String,server:String,token:String,channel:String,mes
                 page=="tone" -> {
                     Text("Сейчас · "+sounds(ctx).getString("$channel-title","Системный"),fontSize=13.sp)
                     TextButton(onClick={chooseSound(ctx,channel,null,"");change("")}) {Text("Системный")}
-                    listOf("retro_echo" to "Ретро · Ой-ой","retro_bell" to "Ретро · Звонок","retro_pop" to "Ретро · Капля").forEach { (file,name) ->
+                    listOf("retro_gnome" to "Ретро · Гномик", "retro_echo" to "Ретро · Ой-ой","retro_bell" to "Ретро · Звонок","retro_pop" to "Ретро · Капля").forEach { (file,name) ->
                         TextButton(onClick={
                             chooseSound(ctx,channel,Uri.parse("android.resource://"+ctx.packageName+"/raw/"+file),name)
                             change("")

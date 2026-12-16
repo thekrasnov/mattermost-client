@@ -1048,6 +1048,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
             val chat = targetChat
             val messages = conversations.getOrPut(chat.id) { mutableStateListOf() }
             ConversationScreen(
+                activeChat = foreground && selectedChat?.channelId == chat.channelId,
                 chat = chat,
                 messages = messages,
                 cache = cache, refresh = refresh, extras = extras,
@@ -1808,6 +1809,7 @@ private fun ChatRow(chat: ChatItem, extras: ChatExtras, pinned: Boolean, onClick
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationScreen(
+    activeChat: Boolean,
     chat: ChatItem,
     messages: MutableList<MessageItem>,
     cache: ChatCache?, refresh: Long, extras: ChatExtras,
@@ -2631,6 +2633,10 @@ private fun ConversationScreen(
     ) { padding ->
         val underHeader = if(isLoadingMessages || messageError.isNotBlank()) 0.dp else padding.calculateTopPadding()
         val underInput = minOf(padding.calculateBottomPadding(), 80.dp)
+        if (activeChat && !isLoadingMessages && chat.peerId != null && chat.channelId != null &&
+            sessionToken != null && !showAttachmentMenu && toolsMenu.isEmpty() && selected == null) {
+            DirectReadMarks(serverUrl,sessionToken,chat.channelId,messages,messageListState,underHeader,underInput)
+        }
         Column(Modifier.fillMaxSize().padding(top=padding.calculateTopPadding()-underHeader,
             bottom=padding.calculateBottomPadding()-underInput)) {
         if (isLoadingMessages) {

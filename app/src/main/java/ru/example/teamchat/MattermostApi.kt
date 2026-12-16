@@ -432,6 +432,13 @@ internal class MattermostApi(baseUrl: String) {
         }
     }
 
+    fun syncReadMarks(channel:String,seen:List<String>,check:List<String>,token:String):Set<String> {
+        val body = JSONObject().put("channel",channel).put("seen",JSONArray(seen)).put("check",JSONArray(check))
+        val response = request("POST","/bolivar/read/v1",token,body)
+        val ids = JSONObject(response.body).getJSONArray("read")
+        return (0 until ids.length()).map { ids.getString(it) }.filter { it in check }.toSet()
+    }
+
     fun otherMembersLastViewedAt(channelId: String, currentUserId: String, token: String): Long = runCatching {
         val members = JSONArray(request("GET", "/api/v4/channels/$channelId/members?page=0&per_page=200", token = token).body)
         (0 until members.length()).mapNotNull { memberIndex ->
@@ -754,6 +761,7 @@ internal class MattermostApi(baseUrl: String) {
     ): Response {
         val connection = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
+            if (path == "/bolivar/read/v1") instanceFollowRedirects = false
             connectTimeout = 15_000
             readTimeout = 20_000
             setRequestProperty("Accept", "application/json")
