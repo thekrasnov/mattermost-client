@@ -83,7 +83,7 @@ internal suspend fun peaks(file:File,pcm:((java.nio.ShortBuffer,Int,Int)->Unit)?
 }
 
 @Composable
-internal fun AudioMessageBubble(fileId:String,serverUrl:String,token:String,time:String,mine:Boolean,read:Boolean,bytes:Long) {
+internal fun AudioMessageBubble(fileId:String,serverUrl:String,token:String,time:String,mine:Boolean,read:Boolean,bytes:Long,sizeSp:Int=16) {
     val context=LocalContext.current
     val owner=androidx.lifecycle.compose.LocalLifecycleOwner.current
     val file=remember(fileId,token) {File.createTempFile("voice-", ".m4a",context.cacheDir)}
@@ -155,6 +155,8 @@ internal fun AudioMessageBubble(fileId:String,serverUrl:String,token:String,time
             delay(65)
         }
     }
+    var expanded by remember(file) { mutableStateOf(false) }
+    Column(Modifier.width(256.dp)) {
     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
         IconButton(onClick={
             when {
@@ -163,13 +165,13 @@ internal fun AudioMessageBubble(fileId:String,serverUrl:String,token:String,time
                 playing -> {player.pause();playing=false;wanted=false}
                 else -> {playVoice();wanted=true}
             }
-        },modifier=Modifier.size(36.dp)) {
+        },modifier=Modifier.size(48.dp)) {
             if(wanted && !ready) CircularProgressIndicator(Modifier.size(20.dp))
             else Icon(if(failed) Icons.Default.Refresh else if(playing) Icons.Default.Pause else Icons.Default.PlayArrow,
                 if(failed) "Повторить" else if(playing) "Пауза" else "Воспроизвести",tint=MaterialTheme.colorScheme.primary)
         }
         val color=MaterialTheme.colorScheme.primary
-        Canvas(Modifier.width(88.dp).height(36.dp).pointerInput(ready,file) {
+        Canvas(Modifier.weight(1f).height(36.dp).pointerInput(ready,file) {
             detectTapGestures { point ->
                 if(ready) {
                     progress=(point.x/size.width).coerceIn(0f,1f)
@@ -183,9 +185,46 @@ internal fun AudioMessageBubble(fileId:String,serverUrl:String,token:String,time
                 drawLine(if(i<progress*36) color else color.copy(alpha=.38f),Offset(x,center.y-h),Offset(x,center.y+h),2.dp.toPx(),StrokeCap.Round)
             }
         }
+        IconButton(onClick={
+            expanded = !expanded
+            if (expanded && !ready && (!started || failed)) {
+                wanted=false
+                failed=false
+                attempt++
+            }
+        }, modifier=Modifier.size(48.dp)) {
+            Surface(shape=androidx.compose.foundation.shape.RoundedCornerShape(13.dp),
+                color=color.copy(alpha=.14f),contentColor=color) {
+                Box(Modifier.size(44.dp,38.dp),contentAlignment=Alignment.Center) {
+                    if(expanded) Icon(Icons.Default.KeyboardArrowUp,"Свернуть текст",Modifier.size(28.dp))
+                    else Text("→А",fontSize=17.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold)
+                }
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
         val seconds=(duration*(if(progress>0f) progress else 1f)/1000).toInt()
         Text(if(failed) "Ошибка" else if(duration==0) "Аудио" else "%d:%02d".format(seconds/60,seconds%60),fontSize=12.sp)
-        Text(time+(if(mine) if(read) " ✓✓" else " ✓" else ""),fontSize=10.sp)
+        TextButton(onClick={
+            val next=when(speed){1f->1.5f;1.5f->2f;else->1f}
+            if(!playing || runCatching {player.playbackParams=player.playbackParams.setSpeed(next)}.isSuccess) speed=next
+        },contentPadding=PaddingValues(horizontal=6.dp,vertical=0.dp)){
+            Text(when(speed){1f->"1×";1.5f->"1,5×";else->"2×"},fontSize=12.sp)
+        }
+        Spacer(Modifier.weight(1f))
+        Text(time,fontSize=10.sp)
+        if(mine) ReceiptIcon(read,LocalContentColor.current)
     }
-    VoiceTools(player,file,ready,playing,speed){speed=it}
+    VoiceTranscript(file,ready,failed,expanded,duration,sizeSp) {
+        failed=false
+        wanted=false
+        attempt++
+    }
+    }
+}
+
+@Composable
+internal fun ReceiptIcon(read:Boolean, tint:androidx.compose.ui.graphics.Color) {
+    Icon(if(read) Icons.Default.DoneAll else Icons.Default.Done,
+        if(read) "Прочитано" else "Отправлено",Modifier.size(18.dp),tint=tint)
 }

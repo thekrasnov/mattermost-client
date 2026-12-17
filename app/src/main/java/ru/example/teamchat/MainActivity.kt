@@ -1,4 +1,7 @@
 package ru.example.teamchat
+
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.runtime.key
 import androidx.compose.material.icons.filled.Work
 
@@ -2891,15 +2894,14 @@ private fun ConversationScreen(
                                         }
                                         if (message.mine) {
                                             append(" ")
-                                            withStyle(SpanStyle(
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = ink
-                                            )) {
-                                                append(if (message.read) "✓✓" else "✓")
-                                            }
+                                            appendInlineContent("receipt", if(message.read) "Прочитано" else "Отправлено")
                                         }
                                     },
+                                    inlineContent = if (!message.mine) emptyMap() else mapOf(
+                                        "receipt" to InlineTextContent(androidx.compose.ui.text.Placeholder(
+                                            18.sp, 16.sp, androidx.compose.ui.text.PlaceholderVerticalAlign.TextCenter
+                                        )) { ReceiptIcon(message.read, ink) }
+                                    ),
                                     color = ink,
                                     fontSize = sizeSp.sp,
                                     lineHeight = (sizeSp+5).sp
@@ -2913,7 +2915,8 @@ private fun ConversationScreen(
                                         message.time,
                                         message.mine,
                                         message.read,
-                                        message.attachments.firstOrNull { it.id==message.audioFileId }?.size ?: 0L
+                                        message.attachments.firstOrNull { it.id==message.audioFileId }?.size ?: 0L,
+                                        sizeSp
                                     )
                                 } else {
                                     if (message.text.isNotBlank()) {
@@ -2930,13 +2933,7 @@ private fun ConversationScreen(
                                     ) {
                                         Text(message.time, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         if (message.mine) {
-                                            Text(
-                                                if (message.read) "✓✓" else "✓",
-                                                fontSize = 11.sp,
-                                                letterSpacing = 0.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = if (message.read) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                            ReceiptIcon(message.read, if (message.read) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
                                 }

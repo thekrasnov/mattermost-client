@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 import java.io.File
 
@@ -75,37 +76,44 @@ private suspend fun transcribe(ctx:Context,file:File):String = coroutineScope {
     }
 }
 
-@Composable internal fun VoiceTools(player:android.media.MediaPlayer,file:File,ready:Boolean,playing:Boolean,speed:Float,change:(Float)->Unit){
+@Composable
+internal fun VoiceTranscript(file:File,ready:Boolean,failed:Boolean,expanded:Boolean,
+                             duration:Int,sizeSp:Int,reload:()->Unit) {
     val ctx=androidx.compose.ui.platform.LocalContext.current
-    var read by remember(file){mutableStateOf(false)}
     var text by remember(file){mutableStateOf("")}
-    var processing by remember(file){mutableStateOf(false)}
-    Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-        TextButton(onClick={
-            val next=when(speed){1f->1.5f;1.5f->2f;else->1f}
-            if(!playing || runCatching {player.playbackParams=player.playbackParams.setSpeed(next)}.isSuccess) change(next)
-        }){Text(when(speed){1f->"1×";1.5f->"1,5×";else->"2×"})}
-        TextButton(enabled=ready && !processing,onClick={read=true}){Text(if(processing)"Распознаю…" else "В текст")}
-    }
-    if(read) {
-        LaunchedEffect(file){
-            if(text.isNotEmpty())return@LaunchedEffect
-            processing=true
-            try {
-                text=when {
-                    Build.VERSION.SDK_INT<33 -> "Нужен Android 13 или новее."
-                    !SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx) -> "На устройстве нет локального распознавания речи."
-                    player.duration !in 1..90000 -> "Поддерживаются записи до 90 секунд."
-                    else -> transcribe(ctx,file)
+    var error by remember(file){mutableStateOf("")}
+    var retry by remember(file){mutableIntStateOf(0)}
+    LaunchedEffect(file,expanded,ready,retry) {
+        if(!expanded || !ready || text.isNotEmpty()) return@LaunchedEffect
+        error=""
+        try {
+            when {
+                Build.VERSION.SDK_INT<33 -> error="Нужен Android 13 или новее."
+                !SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx) -> error="На устройстве нет локального распознавания речи."
+                duration !in 1..90000 -> error="Поддерживаются записи до 90 секунд."
+                else -> {
+                    text=transcribe(ctx,file).trim()
+                    if(text.isEmpty()) error="Не удалось распознать речь. Проверьте русскую офлайн-модель."
                 }
-            }catch(e:CancellationException){throw e}
-            catch(_:Exception){text=""}
-            finally{processing=false}
-        }
-        AlertDialog(onDismissRequest={read=false},title={Text("Расшифровка на устройстве")},text={
-            androidx.compose.foundation.lazy.LazyColumn {
-                item { SelectionContainer {Text(if(processing)"Распознаю…" else text.ifBlank{"Не удалось распознать запись. Проверьте поддержку аудиофайлов и русскую офлайн-модель."})} }
             }
-        },confirmButton={TextButton(onClick={read=false}){Text("Закрыть")}})
+        } catch(e:CancellationException){ throw e }
+        catch(_:Exception){error="Не удалось распознать запись."}
+    }
+    androidx.compose.animation.AnimatedVisibility(visible=expanded) {
+        Column(Modifier.fillMaxWidth().padding(bottom=6.dp)) {
+            HorizontalDivider(Modifier.padding(bottom=8.dp),color=LocalContentColor.current.copy(alpha=.18f))
+            when {
+                text.isNotEmpty() -> SelectionContainer { Text(text,fontSize=sizeSp.sp,lineHeight=(sizeSp+5).sp) }
+                failed -> TextButton(onClick=reload) { Text("Загрузить ещё раз") }
+                error.isNotEmpty() -> {
+                    Text(error,fontSize=14.sp)
+                    if(error.startsWith("Не удалось")) TextButton(onClick={retry++}){Text("Повторить")}
+                }
+                else -> Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(16.dp),strokeWidth=2.dp)
+                    Text(if(ready) "Распознаю…" else "Загружаю…",Modifier.padding(start=8.dp))
+                }
+            }
+        }
     }
 }
