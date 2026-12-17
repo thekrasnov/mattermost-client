@@ -1,0 +1,23 @@
+[Unit]
+Description=Bolivar direct read receipts
+After=network.target mattermost.service
+
+[Service]
+DynamicUser=yes
+StateDirectory=bolivar-read
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 -I -B /opt/bolivar-read/receipts.py
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+TasksMax=48
+
+[Install]
+WantedBy=multi-user.target
