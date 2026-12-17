@@ -1,0 +1,16 @@
+name: Read receipt tests
+on:
+  push:
+    branches: [server-read-receipts]
+    paths: ['server/receipts/**', '.github/workflows/test-receipts.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest -v
+        working-directory: server/receipts
