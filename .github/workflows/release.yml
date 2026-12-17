@@ -2,26 +2,22 @@ name: Build and publish Android release
 
 on:
   push:
-    tags:
-      - "v*"
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag, for example v0.6.0"
-        required: true
-        type: string
+    branches: ["android-0.6.31"]
 
 permissions:
   contents: write
 
 jobs:
   release:
+    if: github.event.before == '88989281be620370ddbbdaffaf61a4b79fff9407'
     runs-on: ubuntu-latest
     env:
-      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      RELEASE_TAG: v0.6.31
     steps:
       - name: Check out source
         uses: actions/checkout@v7
+        with:
+          ref: 88989281be620370ddbbdaffaf61a4b79fff9407
 
       - name: Set up Java
         uses: actions/setup-java@v6
@@ -72,4 +68,4 @@ jobs:
       - name: Publish APK as a GitHub Release asset
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$RELEASE_TAG" app/build/outputs/apk/release/app-release.apk --title "$RELEASE_TAG" --generate-notes --target "$GITHUB_SHA"
+        run: gh release create "$RELEASE_TAG" app/build/outputs/apk/release/app-release.apk --title "$RELEASE_TAG" --generate-notes --target 88989281be620370ddbbdaffaf61a4b79fff9407
