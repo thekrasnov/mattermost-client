@@ -37,6 +37,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            versionNameSuffix = "-send-preview"
         }
         release {
             signingConfig = signingConfigs.getByName("release")
