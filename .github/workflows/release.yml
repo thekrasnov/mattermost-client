@@ -2,22 +2,26 @@ name: Build and publish Android release
 
 on:
   push:
-    branches: ["android-1.0.0"]
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, for example v0.6.0"
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 jobs:
   release:
-    if: github.event.before == 'a1186df9f9820c15284acb50096cbc3d2f1dff46'
     runs-on: ubuntu-latest
     env:
-      RELEASE_TAG: v1.0.0
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - name: Check out source
         uses: actions/checkout@v7
-        with:
-          ref: a1186df9f9820c15284acb50096cbc3d2f1dff46
 
       - name: Set up Java
         uses: actions/setup-java@v6
@@ -68,4 +72,4 @@ jobs:
       - name: Publish APK as a GitHub Release asset
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$RELEASE_TAG" app/build/outputs/apk/release/app-release.apk --title "$RELEASE_TAG" --notes "ГК Боливар для Android 1.0.0. Обновили панели, меню и диалоги в стиле Liquid Glass. Добавили двухтонные иконки и улучшили контраст в светлой и тёмной темах." --target a1186df9f9820c15284acb50096cbc3d2f1dff46
+        run: gh release create "$RELEASE_TAG" app/build/outputs/apk/release/app-release.apk --title "$RELEASE_TAG" --generate-notes --target "$GITHUB_SHA"
