@@ -29,7 +29,7 @@ import kotlin.math.*
 private val waveCache=android.util.LruCache<String,FloatArray>(96)
 private val decodeSlots=Semaphore(2)
 
-private suspend fun peaks(file:File):FloatArray {
+private suspend internal suspend fun peaks(file:File,pcm:((java.nio.ShortBuffer,Int,Int)->Unit)?=null):FloatArray {
     val result=FloatArray(36)
     val source=MediaExtractor()
     var codec:MediaCodec?=null
@@ -61,6 +61,10 @@ private suspend fun peaks(file:File):FloatArray {
             idle=0
             val samples=decoder.getOutputBuffer(index)?.order(ByteOrder.nativeOrder())?.asShortBuffer()
             if(samples!=null && samples.remaining()>0) {
+                if(pcm!=null) {
+                    val out=decoder.outputFormat
+                    pcm(samples.duplicate(),out.getInteger(MediaFormat.KEY_SAMPLE_RATE),out.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
+                }
                 val bin=(info.presentationTimeUs*result.size/duration).toInt().coerceIn(result.indices)
                 var power=0.0
                 val count=samples.remaining()
@@ -94,6 +98,13 @@ internal fun AudioMessageBubble(fileId:String,serverUrl:String,token:String,time
     var progress by remember(file) {mutableFloatStateOf(0f)}
     var duration by remember(file) {mutableIntStateOf(0)}
     var started by remember(file) {mutableStateOf(false)}
+    var speed by remember(file){mutableFloatStateOf(1f)}
+    val currentSpeed by rememberUpdatedState(speed)
+    fun playVoice() {
+        player.start()
+        if(runCatching { player.playbackParams=player.playbackParams.setSpeed(currentSpeed) }.isFailure) speed=1f
+        playing=true
+    }
     DisposableEffect(file) {
         val observer=androidx.lifecycle.LifecycleEventObserver { _,event ->
             if(event==androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
@@ -108,7 +119,7 @@ internal fun AudioMessageBubble(fileId:String,serverUrl:String,token:String,time
             duration=it.duration.coerceAtLeast(1)
             ready=true
             if(wanted && owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-                it.start();playing=true
+                playVoice()
             }
         }
         onDispose {
@@ -150,7 +161,7 @@ internal fun AudioMessageBubble(fileId:String,serverUrl:String,token:String,time
                 failed -> {failed=false;wanted=true;attempt++}
                 !ready -> {wanted=!wanted;if(!started) attempt++}
                 playing -> {player.pause();playing=false;wanted=false}
-                else -> {player.start();playing=true;wanted=true}
+                else -> {playVoice();wanted=true}
             }
         },modifier=Modifier.size(36.dp)) {
             if(wanted && !ready) CircularProgressIndicator(Modifier.size(20.dp))
@@ -158,7 +169,7 @@ internal fun AudioMessageBubble(fileId:String,serverUrl:String,token:String,time
                 if(failed) "Повторить" else if(playing) "Пауза" else "Воспроизвести",tint=MaterialTheme.colorScheme.primary)
         }
         val color=MaterialTheme.colorScheme.primary
-        Canvas(Modifier.width(108.dp).height(36.dp).pointerInput(ready,file) {
+        Canvas(Modifier.width(88.dp).height(36.dp).pointerInput(ready,file) {
             detectTapGestures { point ->
                 if(ready) {
                     progress=(point.x/size.width).coerceIn(0f,1f)
@@ -176,4 +187,5 @@ internal fun AudioMessageBubble(fileId:String,serverUrl:String,token:String,time
         Text(if(failed) "Ошибка" else if(duration==0) "Аудио" else "%d:%02d".format(seconds/60,seconds%60),fontSize=12.sp)
         Text(time+(if(mine) if(read) " ✓✓" else " ✓" else ""),fontSize=10.sp)
     }
+    VoiceTools(player,file,ready,playing,speed){speed=it}
 }
