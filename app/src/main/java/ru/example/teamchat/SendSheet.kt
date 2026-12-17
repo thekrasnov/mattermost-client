@@ -55,7 +55,7 @@ private fun Wheel(state:PagerState, name:String, modifier:Modifier, label:(Int)-
 internal fun SendSheet(poll:Boolean,draft:String,valid:Boolean,close:()->Unit,
                        send:(Long,Boolean)->Unit, pollFields:@Composable ()->Unit) {
     val c=MaterialTheme.colorScheme
-    val shape=RoundedCornerShape(topStart=30.dp,topEnd=30.dp)
+    val shape=sheetCorners
     var later by rememberSaveable { mutableStateOf(false) }
     var quiet by rememberSaveable { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -91,8 +91,8 @@ internal fun SendSheet(poll:Boolean,draft:String,valid:Boolean,close:()->Unit,
         else -> "Отправить "+title(chosenDay).lowercase()+" в "+local.format(clock)
     }
     ModalBottomSheet(onDismissRequest=close, sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
-        containerColor=Color.Transparent,shape=shape,dragHandle=null,scrimColor=Color.Black.copy(alpha=.28f)) {
-        Surface(color=c.surface.copy(alpha=.91f),contentColor=c.onSurface,shape=shape,border=glassEdge()) {
+        containerColor=Color.Transparent,shape=shape,dragHandle=null,scrimColor=panelScrim) {
+        Surface(color=panelTint(),contentColor=c.onSurface,shape=shape,border=glassEdge()) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .background(Brush.verticalGradient(listOf(c.primary.copy(alpha=.10f),Color.Transparent)))
                 .padding(horizontal=18.dp).padding(bottom=14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {

@@ -36,7 +36,7 @@ internal fun CallButton(chat:ChatItem,server:String,token:String,me:String) {
         val records by produceState<List<CallRecord>>(emptyList(),chat.id) {
             value=withContext(Dispatchers.IO) { ChatCache(ctx,token,server).calls().filter { it.channel==chat.id } }
         }
-        AlertDialog(onDismissRequest={show=false},title={Text(chat.name)},text={
+        GlassPrompt(onDismissRequest={show=false},title={Text(chat.name)},text={
             Column {
                 Text("Аудиозвонок в Mattermost",style=MaterialTheme.typography.titleMedium)
                 if(records.isNotEmpty()) {
@@ -66,7 +66,7 @@ internal fun CallScreen(token:String?,server:String) {
     val voice=VoiceCalls
     val call=voice.line
     if(call==null) {
-        if(voice.problem.isNotBlank()) AlertDialog(onDismissRequest={voice.problem=""},title={Text("Аудиозвонок")},
+        if(voice.problem.isNotBlank()) GlassPrompt(onDismissRequest={voice.problem=""},title={Text("Аудиозвонок")},
             text={Text(voice.problem)},confirmButton={TextButton(onClick={voice.problem=""}) { Text("Закрыть") }})
         return
     }
@@ -86,7 +86,7 @@ internal fun CallScreen(token:String?,server:String) {
             if(start!=0L) while(isActive) { elapsed=(SystemClock.elapsedRealtime()-start)/1000; delay(500) }
         }
         Dialog(onDismissRequest={},properties=DialogProperties(dismissOnBackPress=false,dismissOnClickOutside=false)) {
-            Surface(shape=RoundedCornerShape(32.dp),tonalElevation=10.dp) {
+            Surface(shape=panelShape,border=glassEdge(),color=panelTint()) {
                 Column(Modifier.fillMaxWidth().padding(22.dp),horizontalAlignment=Alignment.CenterHorizontally,
                     verticalArrangement=Arrangement.spacedBy(18.dp)) {
                     val portrait by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null,call.key) {

@@ -91,8 +91,8 @@ internal fun ArchiveMedia(server:String,token:String,channel:String,me:String,or
     val tabs=remember(rows){sections(rows)}
     val groups=remember(tabs,tab){tabs[tab].groupBy{it.month}}
     val labels=listOf("Медиа","Файлы","Ссылки")
-    ModalBottomSheet(onDismissRequest=close,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
-        shape=RoundedCornerShape(topStart=30.dp,topEnd=30.dp),containerColor=colors.surface.copy(alpha=.97f),
+    ModalBottomSheet(scrimColor=panelScrim,onDismissRequest=close,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
+        shape=sheetCorners,containerColor=panelTint(),
         contentColor=colors.onSurface,dragHandle=null) {
         Column(Modifier.fillMaxWidth().then(if(single) Modifier.heightIn(max=480.dp) else Modifier.fillMaxHeight(.88f))
             .waveBackdrop().background(colors.surface.copy(alpha=.62f)).padding(horizontal=14.dp)) {

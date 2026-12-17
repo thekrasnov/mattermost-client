@@ -1174,7 +1174,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
           }
         }
         if (showUpdatePrompt && pendingUpdateUri != null) {
-            AlertDialog(
+            GlassPrompt(
                 onDismissRequest = {
                     showUpdatePrompt = false
                     pendingUpdateUri = null
@@ -1256,6 +1256,8 @@ private fun MainSection(
         contentWindowInsets = WindowInsets.navigationBars,
         topBar = {
             TopAppBar(
+                modifier=Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(horizontal=12.dp,vertical=4.dp).clip(CircleShape).border(glassEdge(),CircleShape),
+                windowInsets=WindowInsets(0,0,0,0),
                 title = {
                     val title = when(section) {
                         "Чаты" -> "ГК Боливар"
@@ -1275,7 +1277,7 @@ private fun MainSection(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад")
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = panelTint(bar=true))
             )
         },
         bottomBar = {
@@ -1723,7 +1725,7 @@ private fun ChatList(
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp),
                 shape = RoundedCornerShape(22.dp), border = glassEdge(),
-                color = MaterialTheme.colorScheme.surface.copy(alpha=.68f)
+                color = panelTint(bar=true)
             ) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1836,7 +1838,7 @@ private fun ChatRow(archived:Boolean,archive:()->Unit,chat: ChatItem, extras: Ch
             IconButton(onClick = { menuExpanded = true }) {
                 Icon(Icons.Default.MoreVert, "Действия с чатом", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+            GlassMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                 DropdownMenuItem(
                     text = {Text(if(archived) "Вернуть из архива" else "В архив")},onClick={menuExpanded=false;archive()})
                 DropdownMenuItem(
@@ -1986,7 +1988,7 @@ private fun ConversationScreen(
         }
     }
     if(marked.isNotEmpty()) androidx.activity.compose.BackHandler(enabled=selected==null && panel.isBlank()){marked=emptySet()}
-    if(panel=="deleteMany") AlertDialog(onDismissRequest={panel=""},title={Text("Удалить сообщений: "+batch.size+"?")},
+    if(panel=="deleteMany") GlassPrompt(onDismissRequest={panel=""},title={Text("Удалить сообщений: "+batch.size+"?")},
         text={Text("Сообщения будут удалены для всех участников.")},
         dismissButton={TextButton(onClick={panel=""}){Text("Отмена")}},
         confirmButton={TextButton(enabled=batch.isNotEmpty() && batch.all{it.mine},onClick={
@@ -2022,11 +2024,11 @@ private fun ConversationScreen(
         val close: () -> Unit = { selected = null }
         if (mode == "menu") {
             val colors = MaterialTheme.colorScheme
-            androidx.compose.material3.ModalBottomSheet(
+            androidx.compose.material3.ModalBottomSheet(scrimColor=panelScrim,
                 onDismissRequest = close,
-                containerColor = colors.surface.copy(alpha=.97f),
+                containerColor = panelTint(),
                 contentColor = colors.onSurface,
-                shape = RoundedCornerShape(topStart=30.dp,topEnd=30.dp)
+                shape = sheetCorners
             ) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=8.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
@@ -2093,10 +2095,10 @@ private fun ConversationScreen(
         } else if(mode=="forward") {
             val colors=MaterialTheme.colorScheme
             val sheet=androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded=true)
-            androidx.compose.material3.ModalBottomSheet(
+            androidx.compose.material3.ModalBottomSheet(scrimColor=panelScrim,
                 onDismissRequest=close,sheetState=sheet,
-                containerColor=colors.surface.copy(alpha=.98f),contentColor=colors.onSurface,
-                shape=RoundedCornerShape(topStart=30.dp,topEnd=30.dp)
+                containerColor=panelTint(),contentColor=colors.onSurface,
+                shape=sheetCorners
             ) {
                 Column(Modifier.fillMaxWidth().imePadding().padding(horizontal=16.dp,vertical=8.dp),
                     verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -2152,9 +2154,7 @@ private fun ConversationScreen(
                     Spacer(Modifier.height(6.dp))
                 }
             }
-        } else if(mode != "reactions") AlertDialog(
-            containerColor=MaterialTheme.colorScheme.surface,
-            shape=RoundedCornerShape(26.dp),
+        } else if(mode != "reactions") GlassPrompt(
             onDismissRequest = close,
             title = { Text(when(mode) {
                 "edit" -> "Изменить сообщение"
@@ -2474,10 +2474,10 @@ private fun ConversationScreen(
     }
     if (showAttachmentMenu) {
         val dismiss = { showAttachmentMenu = false; previews = emptyList<Uri>() }
-        androidx.compose.material3.ModalBottomSheet(
+        androidx.compose.material3.ModalBottomSheet(scrimColor=panelScrim,
             onDismissRequest = dismiss,
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha=.96f),
-            shape = RoundedCornerShape(topStart=32.dp,topEnd=32.dp)
+            containerColor = panelTint(),
+            shape = sheetCorners
         ) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=18.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
@@ -2564,7 +2564,7 @@ private fun ConversationScreen(
                     var options by remember{mutableStateOf(false)}
                     Box {
                     IconButton(onClick={options=true}) {Icon(Icons.Default.MoreVert,"Настройки чата и закреплённые сообщения")}
-                    DropdownMenu(expanded=options,onDismissRequest={options=false}){
+                    GlassMenu(expanded=options,onDismissRequest={options=false}){
                         DropdownMenuItem(text={Text("Материалы чата")},onClick={options=false;sourceId="";panel="media"})
                         DropdownMenuItem(text={Text("Создать опрос")},enabled=cache!=null && !isSending,onClick={options=false;panel="poll"})
                         DropdownMenuItem(text={Text("Размер текста")},onClick={options=false;panel="font"})
@@ -2573,7 +2573,7 @@ private fun ConversationScreen(
                     }
                 },
 
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha=.56f))
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = panelTint(bar=true))
             )
         },
         bottomBar = {
@@ -2671,7 +2671,7 @@ private fun ConversationScreen(
                 Surface(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(24.dp), border = glassEdge(),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha=.61f)
+                    color = panelTint(bar=true)
                 ) {
                     Row(
                         modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp),
@@ -3520,7 +3520,7 @@ private fun chatWallpaper(key: String, show: Boolean, dismiss: () -> Unit): Modi
     }
     val base = MaterialTheme.colorScheme.background
     val presets = listOf("Океан" to Color(0xFF2688D8),"Мята" to Color(0xFF00A486),"Сирень" to Color(0xFF9764CF),"Персик" to Color(0xFFE68849))
-    if (show) AlertDialog(onDismissRequest=dismiss,title={ Text("Фон этого чата") },
+    if (show) GlassPrompt(onDismissRequest=dismiss,title={ Text("Фон этого чата") },
         text={ Column {
             (listOf("default" to base) + presets).forEach { (name,tint) ->
                 Row(Modifier.fillMaxWidth().clickable { choose(name) }.padding(vertical=10.dp),

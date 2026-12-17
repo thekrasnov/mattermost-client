@@ -33,13 +33,13 @@ internal class Shelf(ctx:android.content.Context,key:String) {
     var ids by remember { mutableStateOf(shelf.groups[initial].orEmpty()) }
     var confirm by remember { mutableStateOf(false) }
     val c=MaterialTheme.colorScheme
-    val shape=androidx.compose.foundation.shape.RoundedCornerShape(topStart=30.dp,topEnd=30.dp)
+    val shape=sheetCorners
     val clean=name.trim()
     val duplicate=clean!=initial && (clean in shelf.groups || clean in listOf("Все","Личные","Каналы","Архив"))
     ModalBottomSheet(onDismissRequest={close(initial)},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
         shape=shape,dragHandle=null,containerColor=androidx.compose.ui.graphics.Color.Transparent,
-        scrimColor=androidx.compose.ui.graphics.Color.Black.copy(alpha=.28f)) {
-        Surface(color=c.surface.copy(alpha=.92f),shape=shape,border=glassEdge()) {
+        scrimColor=panelScrim) {
+        Surface(color=panelTint(),shape=shape,border=glassEdge()) {
             Column(Modifier.fillMaxWidth().fillMaxHeight(.85f).imePadding()
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.primary.copy(alpha=.09f),androidx.compose.ui.graphics.Color.Transparent)))
                 .padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -100,7 +100,7 @@ internal class Shelf(ctx:android.content.Context,key:String) {
             status=if(hits.isEmpty()) "Ничего не найдено" else ""
         } catch(e:CancellationException){throw e} catch(_:Exception){status="Поиск недоступен. Проверьте подключение."}
     }
-    AlertDialog(onDismissRequest=close,title={Text("Поиск по сообщениям")},text={
+    GlassPrompt(onDismissRequest=close,title={Text("Поиск по сообщениям")},text={
         Column {
             OutlinedTextField(term,{page=0;term=it},singleLine=true,label={Text("Во всех чатах")})
             if(status.isNotBlank()) Text(status,Modifier.padding(8.dp))

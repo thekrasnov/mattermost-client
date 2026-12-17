@@ -99,7 +99,7 @@ internal fun RoomButton(server:String,token:String,me:String,open:(ChatItem)->Un
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf("") }
     val selected=remember { mutableStateListOf<MattermostUser>() }
-    AlertDialog(onDismissRequest={if(!busy) visible=false},title={Text("Новая беседа")},text={
+    GlassPrompt(onDismissRequest={if(!busy) visible=false},title={Text("Новая беседа")},text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
             listOf("G" to "Группа","P" to "Закрытый канал","O" to "Открытый канал").forEach { (id,label) ->
                 Row(Modifier.fillMaxWidth().clickable(!busy) { kind=id },verticalAlignment=Alignment.CenterVertically) {

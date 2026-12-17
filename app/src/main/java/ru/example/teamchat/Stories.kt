@@ -212,7 +212,7 @@ internal fun Stories(server:String,token:String,me:MattermostUser,avatar:ImageBi
         }
         if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
-    if(showJoin) AlertDialog(onDismissRequest={showJoin=false},title={Text("Истории команды")},
+    if(showJoin) GlassPrompt(onDismissRequest={showJoin=false},title={Text("Истории команды")},
         text={Text("Вступить в открытый канал «Истории» команды «Боливар»? Если канала ещё нет, он будет создан от вашего имени.\n\nФото и видео видны в ленте 24 часа. В канале сохраняются публикации и реакции. Просмотр отмечается реакцией 👀, которую видят участники.")},
         confirmButton={TextButton(onClick={
             showJoin=false
@@ -221,7 +221,7 @@ internal fun Stories(server:String,token:String,me:MattermostUser,avatar:ImageBi
                 refresh++
             }
         }) { Text("Вступить") }},dismissButton={TextButton(onClick={showJoin=false}) { Text("Позже") }})
-    if(showMuted) AlertDialog(onDismissRequest={showMuted=false},title={Text("Скрытые авторы")},
+    if(showMuted) GlassPrompt(onDismissRequest={showMuted=false},title={Text("Скрытые авторы")},
         text={Column(Modifier.verticalScroll(rememberScrollState())) {
             muted.forEach { id ->
                 TextButton(onClick={mute(id);if(muted.isEmpty()) showMuted=false}) {
@@ -230,7 +230,7 @@ internal fun Stories(server:String,token:String,me:MattermostUser,avatar:ImageBi
             }
         }},confirmButton={TextButton(onClick={showMuted=false}) {Text("Готово")}})
     draft?.let { media ->
-        AlertDialog(onDismissRequest={if(!busy) draft=null},title={Text("Новая история")},
+        GlassPrompt(onDismissRequest={if(!busy) draft=null},title={Text("Новая история")},
             text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 Image(media.preview,"Предпросмотр",Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black),contentScale=ContentScale.Fit)
                 OutlinedTextField(caption,{caption=it.take(200)},enabled=!busy,label={Text("Подпись")},maxLines=3)
@@ -475,7 +475,7 @@ private fun StoryViewer(story:Story,group:List<Story>,server:String,token:String
             }
         }
     }
-    if(menu.isNotEmpty()) AlertDialog(onDismissRequest={if(!busy) menu=""},title={Text(when(menu) {
+    if(menu.isNotEmpty()) GlassPrompt(onDismissRequest={if(!busy) menu=""},title={Text(when(menu) {
         "reply" -> "Личный ответ"
         "views" -> "Посмотрели"
         "delete" -> "Удалить историю?"

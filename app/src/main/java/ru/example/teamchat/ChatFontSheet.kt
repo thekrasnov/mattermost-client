@@ -20,14 +20,14 @@ import kotlin.math.roundToInt
 @Composable
 internal fun ChatFontSheet(size: Int, change: (Int) -> Unit, cancel: () -> Unit, save: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
+    val shape = sheetCorners
     ModalBottomSheet(
         onDismissRequest = cancel,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Color.Transparent, dragHandle = null, shape = shape,
-        scrimColor = Color.Black.copy(alpha = .28f)
+        scrimColor = panelScrim
     ) {
-        Surface(color = c.surface.copy(alpha = .89f), contentColor = c.onSurface,
+        Surface(color = panelTint(), contentColor = c.onSurface,
             shape = shape, border = glassEdge()) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .background(Brush.verticalGradient(listOf(c.primary.copy(alpha = .09f), Color.Transparent)))

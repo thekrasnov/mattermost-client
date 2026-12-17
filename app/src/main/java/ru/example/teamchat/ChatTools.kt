@@ -154,7 +154,7 @@ internal fun ChatTools(page:String,server:String,token:String,channel:String,mes
         finally {searching=false}
     }
     val detail=selected
-    AlertDialog(onDismissRequest={if(detail!=null) selected=null else change("")},
+    GlassPrompt(onDismissRequest={if(detail!=null) selected=null else change("")},
         title={Text(when {detail!=null->"Сообщение";pins->"Закреплённые";page=="search"->"Поиск в чате";page=="tone"->"Звук чата";else->"Настройки чата"})},
         text={Column(Modifier.fillMaxWidth()) {
             when {
