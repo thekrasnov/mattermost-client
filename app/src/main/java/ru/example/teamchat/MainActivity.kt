@@ -203,7 +203,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-private fun Modifier.waveBackdrop(): Modifier {
+internal fun Modifier.waveBackdrop(): Modifier {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.4f
     if (dark || MaterialTheme.colorScheme.primary == Emerald) return background(MaterialTheme.colorScheme.background)
     val wavesModifier = remember {
@@ -235,7 +235,7 @@ private fun Modifier.waveBackdrop(): Modifier {
 }
 
 @Composable
-private fun glassEdge() = BorderStroke(1.dp, Brush.linearGradient(listOf(
+internal fun glassEdge() = BorderStroke(1.dp, Brush.linearGradient(listOf(
     Color.White.copy(alpha=.65f), Color.White.copy(alpha=.13f), MaterialTheme.colorScheme.primary.copy(alpha=.32f)
 )))
 
@@ -1904,7 +1904,7 @@ private fun ConversationScreen(
         else screenScope.launch {messageListState.animateScrollToItem(index+1)}
     }
     if(panel=="media" && sessionToken!=null && chat.channelId!=null)
-        ArchiveMedia(serverUrl,sessionToken,chat.channelId,currentUserId.orEmpty(),sourceId){panel=""}
+        ArchiveMedia(serverUrl,sessionToken,chat.channelId,currentUserId.orEmpty(),sourceId,chat.name){panel=""}
     if(panel=="font") AlertDialog(onDismissRequest={sizeSp=prefs.getInt("size",16);panel=""},title={Text("Размер текста")},text={
         Column {
             Text("Так выглядит сообщение",fontSize=sizeSp.sp,lineHeight=(sizeSp+6).sp)
@@ -3043,14 +3043,14 @@ internal fun AttachmentMessageBubble(attachment: MessageAttachment, serverUrl: S
     }
 }
 
-private fun formatAttachmentSize(bytes: Long): String = when {
+internal fun formatAttachmentSize(bytes: Long): String = when {
     bytes <= 0L -> "Файл"
     bytes < 1024L -> "$bytes Б"
     bytes < 1024L * 1024L -> "${bytes / 1024L} КБ"
     else -> String.format(Locale.getDefault(), "%.1f МБ", bytes / (1024.0 * 1024.0))
 }
 
-private fun openMattermostAttachment(
+internal fun openMattermostAttachment(
     context: android.content.Context,
     serverUrl: String,
     token: String,
