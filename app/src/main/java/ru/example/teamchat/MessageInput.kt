@@ -13,7 +13,7 @@ import androidx.core.widget.doAfterTextChanged
 
 // Native editable text keeps Android's spelling spans and suggestion menu.
 @Composable
-internal fun MessageInput(value: String, modifier: Modifier, lines: Int, onChange: (String) -> Unit) {
+internal fun MessageInput(value: String, modifier: Modifier, lines: Int, sizeSp: Int = 16, onChange: (String) -> Unit) {
     val callback = rememberUpdatedState(onChange)
     val colors = MaterialTheme.colorScheme
     AndroidView(
@@ -26,7 +26,6 @@ internal fun MessageInput(value: String, modifier: Modifier, lines: Int, onChang
                 minimumHeight = 0
                 minHeight = 0
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                textSize = 14f
                 hint = "Сообщение"
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
                     InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -35,6 +34,7 @@ internal fun MessageInput(value: String, modifier: Modifier, lines: Int, onChang
             }
         },
         update = { field ->
+            field.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sizeSp.toFloat())
             field.setTextColor(colors.onSurface.toArgb())
             field.setHintTextColor(colors.onSurfaceVariant.toArgb())
             // Leave IME composition, spelling suggestions and the cursor intact while typing.

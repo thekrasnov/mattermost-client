@@ -1905,12 +1905,12 @@ private fun ConversationScreen(
     }
     if(panel=="media" && sessionToken!=null && chat.channelId!=null)
         ArchiveMedia(serverUrl,sessionToken,chat.channelId,currentUserId.orEmpty(),sourceId,chat.name){panel=""}
-    if(panel=="font") AlertDialog(onDismissRequest={sizeSp=prefs.getInt("size",16);panel=""},title={Text("Размер текста")},text={
-        Column {
-            Text("Так выглядит сообщение",fontSize=sizeSp.sp,lineHeight=(sizeSp+6).sp)
-            androidx.compose.material3.Slider(value=sizeSp.toFloat(),onValueChange={sizeSp=it.toInt()},valueRange=13f..24f,steps=10)
-        }
-    },confirmButton={TextButton(onClick={prefs.edit().putInt("size",sizeSp).apply();panel=""}){Text("Сохранить")}})
+    if (panel == "font") ChatFontSheet(
+        size = sizeSp,
+        change = { sizeSp = it },
+        cancel = { sizeSp = prefs.getInt("size", 16); panel = "" },
+        save = { prefs.edit().putInt("size", sizeSp).apply(); panel = "" }
+    )
     if(toolsMenu.isNotBlank() && sessionToken!=null && chat.channelId!=null) {
         ChatTools(toolsMenu,serverUrl,sessionToken,chat.channelId,messages,
             change={toolsMenu=it},wall={choosingWall=true},
@@ -2149,7 +2149,7 @@ private fun ConversationScreen(
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     if(mode!="edit") Text(item.summary(),maxLines=3,overflow=TextOverflow.Ellipsis)
                     when(mode) {
-                        "edit" -> MessageInput(value, Modifier.fillMaxWidth().padding(8.dp), 6) { value = it }
+                        "edit" -> MessageInput(value, Modifier.fillMaxWidth().padding(8.dp), 6, sizeSp) { value = it }
                         "delete" -> Text("Сообщение будет удалено для всех участников.")
                     }
                 }
@@ -2670,7 +2670,7 @@ private fun ConversationScreen(
                             Text(uploadStatus.ifBlank { "Отправляем…" }, Modifier.weight(1f).padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                         } else {
                             key(chat.id) {
-                                MessageInput(draft, Modifier.weight(1f).padding(horizontal = 4.dp), 4) {
+                                MessageInput(draft, Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 5.dp), 4, sizeSp) {
                                     extras.change(chat.id, it)
                                 }
                             }
