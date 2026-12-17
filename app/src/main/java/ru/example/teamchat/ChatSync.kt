@@ -142,7 +142,7 @@ internal class SessionExpired: IllegalStateException("Сеанс истёк. В�
 
 @Synchronized
 internal fun notifyOnce(context:Context,user:String,id:String,title:String,count:Int,post:MattermostLatestPost) {
-    if(id==visibleChannel || post.preview.startsWith("Вы: ")) return
+    if(post.quiet || id==visibleChannel || post.preview.startsWith("Вы: ")) return
     val prefs=context.getSharedPreferences("inbox_events",0)
     val key="$user:$id"
     if(prefs.getLong(key,0)>=post.createAt) return

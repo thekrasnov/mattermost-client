@@ -36,7 +36,8 @@ internal data class MattermostChannel(
 internal data class MattermostLatestPost(
     val preview: String,
     val time: String,
-    val createAt: Long
+    val createAt: Long,
+    val quiet:Boolean=false
 )
 
 internal data class GithubApkRelease(
@@ -253,7 +254,7 @@ internal class MattermostApi(baseUrl: String) {
         return channels.values.map { channel ->
             val displayName = if (channel.type == "D") {
                 val otherUserId = channel.name.split("__").firstOrNull { it.isNotBlank() && it != userId }
-                directUsers[otherUserId]?.displayName.orEmpty()
+                if(channel.name==userId+"__"+userId) "Избранное" else directUsers[otherUserId]?.displayName.orEmpty()
             } else {
                 channel.displayName.ifBlank { channel.name.replace('_', ' ') }
             }
@@ -322,6 +323,7 @@ internal class MattermostApi(baseUrl: String) {
                         MattermostLatestPost(
                             preview = if (post.optString("user_id") == currentUserId) "Вы: $text" else text,
                             time = time,
+                            quiet = post.optJSONObject("props")?.optBoolean("bolivar_quiet")==true,
                             createAt = createAt
                         )
                     }.getOrNull()
@@ -397,9 +399,28 @@ internal class MattermostApi(baseUrl: String) {
         }
     }
 
-    fun posts(channelId: String, currentUserId: String, token: String, trackReadStatus: Boolean = false): List<MessageItem> {
+    fun searchEverywhere(term:String,page:Int,token:String):List<Hit> {
+        val body=JSONObject().put("terms",term).put("is_or_search",false).put("page",page).put("per_page",40)
+        val data=JSONObject(request("POST","/api/v4/posts/search",token,body).body)
+        val posts=data.getJSONObject("posts")
+        val ids=data.getJSONArray("order")
+        return (0 until ids.length()).mapNotNull { i ->
+            val x=posts.optJSONObject(ids.getString(i)) ?: return@mapNotNull null
+            if(x.optLong("delete_at")>0) return@mapNotNull null
+            Hit(x.getString("id"),x.getString("channel_id"),x.optString("message").ifBlank{"Вложение"},x.getLong("create_at"))
+        }
+    }
+
+    fun original(id:String,channel:String,token:String):Pair<String,List<MessageAttachment>> {
+        require(id.matches(Regex("[a-z0-9]{26}")))
+        val x=JSONObject(request("GET","/api/v4/posts/$id",token).body)
+        require(x.getString("channel_id")==channel && x.optLong("delete_at")==0L)
+        return x.optString("message") to parseAttachments(x,id,token)
+    }
+
+    fun posts(channelId: String, currentUserId: String, token: String, trackReadStatus: Boolean = false,page:Int=0): List<MessageItem> {
         val json = JSONObject(
-            request("GET", "/api/v4/channels/$channelId/posts?page=0&per_page=60", token = token).body
+            request("GET", "/api/v4/channels/$channelId/posts?page=$page&per_page=60", token = token).body
         )
         val posts = json.optJSONObject("posts") ?: JSONObject()
         val order = json.optJSONArray("order") ?: JSONArray()
@@ -508,7 +529,7 @@ internal class MattermostApi(baseUrl: String) {
         return createPost(target,source.text,token,files)
     }
 
-    fun createPost(channelId: String, message: String, token: String, fileIds: List<String> = emptyList(), reply: MessageItem? = null, clientId:String=""): MessageItem {
+    fun createPost(channelId: String, message: String, token: String, fileIds: List<String> = emptyList(), reply: MessageItem? = null, clientId:String="",quiet:Boolean=false): MessageItem {
         val body = JSONObject().put("channel_id", channelId).put("message", message)
         if (reply != null) {
             body.put("root_id", reply.rootId.ifBlank { reply.postId })
@@ -518,6 +539,7 @@ internal class MattermostApi(baseUrl: String) {
             body.put("pending_post_id",clientId)
             body.put("props",(body.optJSONObject("props") ?: JSONObject()).put("bolivar_client_id",clientId))
         }
+        if(quiet) body.put("props",(body.optJSONObject("props") ?: JSONObject()).put("bolivar_quiet",true))
         if (fileIds.isNotEmpty()) body.put("file_ids", JSONArray(fileIds))
         val json = JSONObject(
             request(

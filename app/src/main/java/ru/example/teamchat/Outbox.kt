@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 internal data class PendingFile(val name:String,val mime:String,val chunks:Int,val uploaded:String="")
 internal data class PendingPost(val id:String,val channel:String,val text:String,val reply:String,
-    val root:String,val files:List<PendingFile>,val attempted:Boolean=false,val failed:Boolean=false) {
+    val root:String,val files:List<PendingFile>,val attempted:Boolean=false,val failed:Boolean=false,val due:Long=0,val quiet:Boolean=false) {
     fun summary()=text.ifBlank {files.joinToString { it.name }}
 }
 
@@ -24,7 +24,7 @@ internal fun scheduleDelivery(ctx:Context) {
 }
 
 internal fun queuePost(ctx:Context,cache:ChatCache,channel:String,text:String,reply:MessageItem?,
-    attachments:List<Uri> = emptyList(),voice:File?=null,art:Pair<String,ByteArray>?=null) {
+    attachments:List<Uri> = emptyList(),voice:File?=null,art:Pair<String,ByteArray>?=null,due:Long=0,quiet:Boolean=false) {
     val id=UUID.randomUUID().toString()
     val resolver=ctx.contentResolver
     val paths=mutableListOf<String>()
@@ -53,13 +53,22 @@ internal fun queuePost(ctx:Context,cache:ChatCache,channel:String,text:String,re
             stage(i,name,resolver.getType(uri) ?: "application/octet-stream",
                 resolver.openInputStream(uri) ?: error("Не удалось открыть файл"))
         }
-        val post=PendingPost(id,channel,text,reply?.postId.orEmpty(),reply?.rootId.orEmpty(),files)
+        val post=PendingPost(id,channel,text,reply?.postId.orEmpty(),reply?.rootId.orEmpty(),files,due=due,quiet=quiet)
         cache.updateQueue { it+post }
     } catch(e:Exception) {
         paths.forEach { cache.removeChunk(it) }
         throw e
     }
-    scheduleDelivery(ctx)
+    if(due>0) wakeDelivery(ctx,id,due) else scheduleDelivery(ctx)
+}
+
+private fun wakeDelivery(ctx:Context,id:String,due:Long) {
+    val task=OneTimeWorkRequestBuilder<SendWakeWorker>()
+        .setInitialDelay((due-System.currentTimeMillis()).coerceAtLeast(0L),TimeUnit.MILLISECONDS).build()
+    WorkManager.getInstance(ctx).enqueueUniqueWork("bolivar-wake-"+id,ExistingWorkPolicy.KEEP,task)
+}
+class SendWakeWorker(ctx:Context,params:WorkerParameters):Worker(ctx,params) {
+    override fun doWork():Result {scheduleDelivery(applicationContext);return Result.success()}
 }
 
 internal fun ChatCache.removePending(post:PendingPost) {
@@ -78,6 +87,7 @@ class SendWorker(ctx:Context,params:WorkerParameters):Worker(ctx,params) {
         val blocked=mutableSetOf<String>()
         for(initial in cache.queue()) {
             if(!active()) return Result.success()
+            if(initial.due>System.currentTimeMillis()){wakeDelivery(applicationContext,initial.id,initial.due);continue}
             if(initial.failed) {blocked.add(initial.channel);continue}
             if(initial.channel in blocked) continue
             var p=initial
@@ -104,7 +114,7 @@ class SendWorker(ctx:Context,params:WorkerParameters):Worker(ctx,params) {
                 if(!active()) return Result.success()
                 if(!p.attempted) save(p.copy(attempted=true))
                 val quote=if(p.reply.isBlank()) null else MessageItem("","",false,postId=p.reply,rootId=p.root)
-                api.createPost(p.channel,p.text,token,p.files.map { it.uploaded },quote,p.id)
+                api.createPost(p.channel,p.text,token,p.files.map { it.uploaded },quote,p.id,p.quiet)
                 cache.removePending(p)
             } catch(e:Exception) {
                 if(!active()) return Result.success()

@@ -97,8 +97,11 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Delete
@@ -1008,7 +1011,9 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
             )
         }
     }
+    var locate by remember(sessionToken) { mutableStateOf("") }
     val openChat: (ChatItem) -> Unit = { chat ->
+        locate=""
         selectedChat = chat
         val index = serverChats.indexOfFirst { it.id == chat.id }
         if (index >= 0) {
@@ -1048,6 +1053,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
             val chat = targetChat
             val messages = conversations.getOrPut(chat.id) { mutableStateListOf() }
             ConversationScreen(
+                locate=locate, located={locate=""},
                 activeChat = foreground && selectedChat?.channelId == chat.channelId,
                 chat = chat,
                 messages = messages,
@@ -1088,6 +1094,8 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
             )
           } else {
             MainSection(
+                server=serverUrl,auth=sessionToken,me=currentUser?.id,
+                openHit={ c,id -> openChat(c);locate=id },
                 userKey = serverUrl+"."+currentUser?.id,
                 createRoom = {
                     val me=currentUser?.id
@@ -1195,6 +1203,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainSection(
+    server:String,auth:String?,me:String?,openHit:(ChatItem,String)->Unit,
     userKey:String, createRoom:@Composable ()->Unit,
     contacts: @Composable (Modifier,Dp)->Unit,
     stories: @Composable () -> Unit,
@@ -1338,7 +1347,7 @@ private fun MainSection(
             label = "main-section-transition"
         ) { targetSection ->
             when (targetSection) {
-                "Чаты" -> ChatList(stories,Modifier, padding, chats, extras, pinnedChatIds, onChat, onTogglePinnedChat)
+                "Чаты" -> ChatList(server,auth,me,openHit,stories,Modifier, padding, chats, extras, pinnedChatIds, onChat, onTogglePinnedChat)
                 "Контакты" -> contacts(Modifier.padding(top=padding.calculateTopPadding()), padding.calculateBottomPadding())
                 "Работа" -> WorkList(Modifier.padding(padding),userKey,chats,onChat)
                 "Профиль" -> profileContent(Modifier.padding(padding))
@@ -1672,6 +1681,7 @@ private fun ConnectionOnboardingScreen(
 
 @Composable
 private fun ChatList(
+    server:String,auth:String?,me:String?,openHit:(ChatItem,String)->Unit,
     stories: @Composable () -> Unit,
     modifier: Modifier,
     insets: PaddingValues,
@@ -1683,8 +1693,19 @@ private fun ChatList(
 ) {
     var search by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("Все") }
+    val ctx=LocalContext.current
+    val scope=androidx.compose.runtime.rememberCoroutineScope()
+    val shelf=remember(server,me){Shelf(ctx,"$server/$me")}
+    var folder by remember { mutableStateOf("") }
+    var editor by remember { mutableStateOf(false) }
+    var global by remember { mutableStateOf(false) }
+    var opening by remember { mutableStateOf(false) }
+    if(editor) FolderDialog(shelf,folder,chats){folder=it;filter="Все";editor=false}
+    if(global && auth!=null) GlobalSearch(server,auth,chats,search,{c,id->global=false;openHit(c,id)},{global=false})
     val filtered = chats.withIndex().filter { (_, chat) ->
-        (filter == "Все" || (filter == "Каналы") == chat.isChannel) && chat.name.contains(search, ignoreCase = true)
+        ((filter=="Архив") == (chat.id in shelf.archived)) &&
+        (folder.isBlank() || chat.id in shelf.groups[folder].orEmpty()) &&
+        (filter == "Все" || filter=="Архив" || (filter == "Каналы") == chat.isChannel) && chat.name.contains(search, ignoreCase = true)
     }.sortedWith(
         compareByDescending<IndexedValue<ChatItem>> { it.value.id in pinnedChatIds }
             .thenByDescending { it.value.lastActivityAt }
@@ -1720,11 +1741,28 @@ private fun ChatList(
             }
         }
         item {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                listOf("Все", "Личные", "Каналы").forEach { label ->
-                    val active = filter == label
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=10.dp)) {
+                TextButton(enabled=auth!=null,onClick={global=true}) {Text("Поиск по сообщениям")}
+                TextButton(enabled=auth!=null && me!=null && !opening,onClick={
+                    opening=true
+                    scope.launch {
+                        try {
+                            val id=withContext(Dispatchers.IO){MattermostApi(server).directChannel(requireNotNull(me),requireNotNull(me),requireNotNull(auth))}
+                            onChat(ChatItem(id,"Избранное","","",initials="★",channelId=id))
+                        } catch(e:kotlinx.coroutines.CancellationException){throw e}
+                        catch(_:Exception){android.widget.Toast.makeText(ctx,"Не удалось открыть Избранное",1).show()}
+                        finally {opening=false}
+                    }
+                }){Text("★ Избранное")}
+                TextButton(onClick={editor=true}){Text(if(folder.isEmpty()) "+ Папка" else "Изменить папку")}
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                val standard=listOf("Все","Личные","Каналы","Архив")
+                (standard+shelf.groups.keys.sorted()).forEachIndexed { index,label ->
+                    val custom=index>=standard.size
+                    val active = if(custom) folder==label else folder.isEmpty() && filter==label
                     Surface(
-                        modifier = Modifier.clip(CircleShape).clickable { filter = label },
+                        modifier = Modifier.clip(CircleShape).clickable { folder=if(custom) label else "";filter=if(custom) "Все" else label },
                         shape = CircleShape,
                         border = glassEdge(), color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha=.55f)
                     ) {
@@ -1739,6 +1777,7 @@ private fun ChatList(
                     chat = chat,
                     extras = extras, pinned = chat.id in pinnedChatIds,
                     onClick = { onChat(chat) },
+                    archived=chat.id in shelf.archived, archive={shelf.archive(chat.id)},
                     onTogglePinned = { onTogglePinned(chat.id) }
                 )
                 if (index < filtered.lastIndex) {
@@ -1754,7 +1793,7 @@ private fun ChatList(
 }
 
 @Composable
-private fun ChatRow(chat: ChatItem, extras: ChatExtras, pinned: Boolean, onClick: () -> Unit, onTogglePinned: () -> Unit) {
+private fun ChatRow(archived:Boolean,archive:()->Unit,chat: ChatItem, extras: ChatExtras, pinned: Boolean, onClick: () -> Unit, onTogglePinned: () -> Unit) {
     var menuExpanded by remember(chat.id) { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha=.53f)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
@@ -1795,6 +1834,8 @@ private fun ChatRow(chat: ChatItem, extras: ChatExtras, pinned: Boolean, onClick
             }
             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                 DropdownMenuItem(
+                    text = {Text(if(archived) "Вернуть из архива" else "В архив")},onClick={menuExpanded=false;archive()})
+                DropdownMenuItem(
                     text = { Text(if (pinned) "Открепить чат" else "Закрепить чат") },
                     onClick = {
                         menuExpanded = false
@@ -1809,6 +1850,7 @@ private fun ChatRow(chat: ChatItem, extras: ChatExtras, pinned: Boolean, onClick
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationScreen(
+    locate:String, located:()->Unit,
     activeChat: Boolean,
     chat: ChatItem,
     messages: MutableList<MessageItem>,
@@ -1850,12 +1892,30 @@ private fun ConversationScreen(
     LaunchedEffect(cache,queueVersion,chat.id) {
         waiting=withContext(Dispatchers.IO) { runCatching {cache?.queue().orEmpty().filter { it.channel==chat.channelId }}.getOrDefault(emptyList()) }
     }
+    var panel by remember(chat.id){mutableStateOf("")}
+    var sourceId by remember(chat.id){mutableStateOf("")}
+    val prefs=remember{context.getSharedPreferences("message-font",0)}
+    var sizeSp by remember{mutableStateOf(prefs.getInt("size",16))}
+    var marked by remember(chat.id){mutableStateOf(emptySet<String>())}
+    val batch=messages.filter{it.postId in marked}
+    fun jumpTo(id:String){
+        val index=messages.indexOfFirst{it.postId==id}
+        if(index<0){sourceId=id;panel="media"}
+        else screenScope.launch {messageListState.animateScrollToItem(index+1)}
+    }
+    if(panel=="media" && sessionToken!=null && chat.channelId!=null)
+        ArchiveMedia(serverUrl,sessionToken,chat.channelId,currentUserId.orEmpty(),sourceId){panel=""}
+    if(panel=="font") AlertDialog(onDismissRequest={sizeSp=prefs.getInt("size",16);panel=""},title={Text("Размер текста")},text={
+        Column {
+            Text("Так выглядит сообщение",fontSize=sizeSp.sp,lineHeight=(sizeSp+6).sp)
+            androidx.compose.material3.Slider(value=sizeSp.toFloat(),onValueChange={sizeSp=it.toInt()},valueRange=13f..24f,steps=10)
+        }
+    },confirmButton={TextButton(onClick={prefs.edit().putInt("size",sizeSp).apply();panel=""}){Text("Сохранить")}})
     if(toolsMenu.isNotBlank() && sessionToken!=null && chat.channelId!=null) {
         ChatTools(toolsMenu,serverUrl,sessionToken,chat.channelId,messages,
             change={toolsMenu=it},wall={choosingWall=true},
             jump={ id ->
-                val pos=messages.indexOfFirst { it.postId==id }
-                if(pos>=0) screenScope.launch {messageListState.animateScrollToItem(pos+1)}
+                jumpTo(id)
             },pinsChanged={pinsChanged++})
     }
 
@@ -1909,6 +1969,36 @@ private fun ConversationScreen(
             }
         }
     }
+    if(marked.isNotEmpty()) androidx.activity.compose.BackHandler(enabled=selected==null && panel.isBlank()){marked=emptySet()}
+    if(panel=="deleteMany") AlertDialog(onDismissRequest={panel=""},title={Text("Удалить сообщений: "+batch.size+"?")},
+        text={Text("Сообщения будут удалены для всех участников.")},
+        dismissButton={TextButton(onClick={panel=""}){Text("Отмена")}},
+        confirmButton={TextButton(enabled=batch.isNotEmpty() && batch.all{it.mine},onClick={
+            panel=""
+            runAction { api,token ->
+                val done=batch.filter { runCatching {api.deleteMessage(it.postId,token)}.isSuccess }
+                return@runAction {
+                    done.forEach {modify(it){null}}
+                    marked=(batch-done.toSet()).map{it.postId}.toSet()
+                    if(marked.isNotEmpty()) messageError="Не удалено: "+marked.size
+                }
+            }
+        }){Text("Удалить")}})
+    if((panel=="send" || panel=="poll") && chat.channelId!=null && cache!=null)
+        SendDialog(panel=="poll",draft,{panel=""}) { text,due,quiet ->
+            val quoted=reply
+            panel=""
+            isSending=true
+            screenScope.launch {
+                try {
+                    withContext(Dispatchers.IO){queuePost(context,cache,chat.channelId,text,quoted,due=due,quiet=quiet)}
+                    if(extras.drafts[chat.id]==draft)extras.change(chat.id,"")
+                    if(reply==quoted)reply=null
+                } catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(_:Exception){messageError="Не удалось поставить сообщение в очередь"}
+                finally{isSending=false}
+            }
+        }
     selected?.let { item ->
         var value by remember(item.postId) { mutableStateOf(item.text) }
         var query by remember(item.postId) { mutableStateOf("") }
@@ -1936,6 +2026,8 @@ private fun ConversationScreen(
                                 Triple("reply","Ответить",Icons.AutoMirrored.Filled.Reply),
                                 Triple("pin",if(item.pinned) "Открепить" else "Закрепить",Icons.Default.PushPin),
                                 Triple("copy","Копировать",Icons.Default.ContentCopy),
+                                Triple("select","Выделить",Icons.Default.CheckCircle),
+                                Triple("save","В избранное",Icons.Default.Star),
                                 Triple("forward","Переслать",Icons.AutoMirrored.Filled.Forward),
                                 Triple("edit","Изменить",Icons.Default.Edit),
                                 Triple("delete","Удалить",Icons.Default.Delete)
@@ -1958,6 +2050,16 @@ private fun ConversationScreen(
                                         "pin" -> runAction { api,token ->
                                             api.setPinned(item.postId,!item.pinned,token)
                                             return@runAction { modify(item) { it.copy(pinned=!item.pinned) }; pinsChanged++ }
+                                        }
+                                        "select" -> {marked=setOf(item.postId);close()}
+                                        "save" -> runAction {api,token->
+                                            val uid=requireNotNull(currentUserId)
+                                            val id=api.directChannel(uid,uid,token)
+                                            val sent=api.forwardMessage(item,id,token)
+                                            return@runAction {
+                                                onForwarded(ChatItem(id,"Избранное","","",initials="★",channelId=id),sent)
+                                                android.widget.Toast.makeText(context,"Сохранено в Избранном",0).show()
+                                            }
                                         }
                                         "reply" -> { reply=item; close() }
                                         else -> mode=key
@@ -2019,10 +2121,12 @@ private fun ConversationScreen(
                     }
                     if(target!=null) {
                         androidx.compose.material3.Button(modifier=Modifier.fillMaxWidth().height(52.dp),onClick={  runAction { api,token ->
-                            val sent=api.forwardMessage(item,requireNotNull(target.channelId),token)
+                            val source=batch.ifEmpty{listOf(item)}
+                            val sent=source.mapNotNull { msg -> runCatching { msg to api.forwardMessage(msg,requireNotNull(target.channelId),token) }.getOrNull() }
                             return@runAction {
-                                onForwarded(target,sent)
-                                android.widget.Toast.makeText(context,"Переслано в "+target.name,android.widget.Toast.LENGTH_SHORT).show()
+                                sent.forEach {onForwarded(target,it.second)}
+                                marked=source.map{it.postId}.toSet()-sent.map{it.first.postId}.toSet()
+                                android.widget.Toast.makeText(context,"Переслано: "+sent.size+" из "+source.size+" · "+target.name,1).show()
                             }
                         }  }) {
                             Icon(Icons.AutoMirrored.Filled.Send,null)
@@ -2347,6 +2451,11 @@ private fun ConversationScreen(
             }
         }
     }
+    LaunchedEffect(locate,opened,isLoadingMessages) {
+        if(locate.isNotBlank() && !isLoadingMessages && (opened || messages.isEmpty())) {
+            delay(300); jumpTo(locate);located()
+        }
+    }
     if (showAttachmentMenu) {
         val dismiss = { showAttachmentMenu = false; previews = emptyList<Uri>() }
         androidx.compose.material3.ModalBottomSheet(
@@ -2436,7 +2545,16 @@ private fun ConversationScreen(
                 actions = {
                     if(chat.peerId!=null && chat.channelId!=null && sessionToken!=null && currentUserId!=null) CallButton(chat,serverUrl,sessionToken,currentUserId)
                     IconButton(onClick={toolsMenu="search"}) {Icon(Icons.Default.Search,"Поиск в переписке")}
-                    IconButton(onClick={toolsMenu="menu"}) {Icon(Icons.Default.MoreVert,"Настройки чата и закреплённые сообщения")}
+                    var options by remember{mutableStateOf(false)}
+                    Box {
+                    IconButton(onClick={options=true}) {Icon(Icons.Default.MoreVert,"Настройки чата и закреплённые сообщения")}
+                    DropdownMenu(expanded=options,onDismissRequest={options=false}){
+                        DropdownMenuItem(text={Text("Материалы чата")},onClick={options=false;sourceId="";panel="media"})
+                        DropdownMenuItem(text={Text("Создать опрос")},enabled=cache!=null && !isSending,onClick={options=false;panel="poll"})
+                        DropdownMenuItem(text={Text("Размер текста")},onClick={options=false;panel="font"})
+                        DropdownMenuItem(text={Text("Настройки и закреплённые")},onClick={options=false;toolsMenu="menu"})
+                    }
+                    }
                 },
 
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha=.56f))
@@ -2444,12 +2562,23 @@ private fun ConversationScreen(
         },
         bottomBar = {
             Column {
+                if(marked.isNotEmpty()) Surface {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){
+                        IconButton(onClick={marked=emptySet()}){Icon(Icons.Default.Close,"Снять выделение")}
+                        Text("Выбрано: "+batch.size)
+                        TextButton(enabled=!busy && batch.isNotEmpty(),onClick={choose(batch.first(),"forward")}){Text("Переслать")}
+                        TextButton(enabled=!busy && batch.isNotEmpty() && batch.all{it.mine},onClick={panel="deleteMany"}){Text("Удалить")}
+                    }
+                }
                 if(waiting.isNotEmpty() && cache!=null) {
-                    val pending=waiting.first()
+                    val pending=waiting.minBy { it.due }
                     Surface(color=MaterialTheme.colorScheme.surface,shape=RoundedCornerShape(14.dp)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
-                            Text((if(pending.failed) "Не отправлено" else "В очереди · "+waiting.size)+" — "+pending.summary(),
+                            Text((if(pending.failed) "Не отправлено" else if(pending.due>0) stamp(pending.due) else "В очереди · "+waiting.size)+" — "+pending.summary(),
                                 Modifier.weight(1f).padding(vertical=10.dp),maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=13.sp)
+                            if(pending.due>System.currentTimeMillis()) IconButton(onClick={
+                                screenScope.launch(Dispatchers.IO){cache.removePending(pending)}
+                            }) {Icon(Icons.Default.Close,"Отменить отправку")}
                             if(pending.failed) {
                                 TextButton(onClick={screenScope.launch(Dispatchers.IO) {
                                     cache.updateQueue { all -> all.map { if(it.id==pending.id) it.copy(failed=false) else it } }
@@ -2578,7 +2707,8 @@ private fun ConversationScreen(
                             lock = { if(isRecording) locked=true },
                             release = { finishCapture(true) },
                             cancel = { finishCapture(false) }
-                        ) else Modifier.clickable(enabled=!isUploadingVoice) {
+                        ) else Modifier.combinedClickable(enabled=!isUploadingVoice && !isSending,
+                            onLongClickLabel="Отправить позже или без звука",onLongClick={panel="send"},onClick={
                             val textToSend = draft.trim()
                             val replyingTo = reply
                             val channelId = chat.channelId
@@ -2612,7 +2742,7 @@ private fun ConversationScreen(
                                 keyboardController?.hide()
                                 focusManager.clearFocus()
                             }
-                        }
+                        })
                      ),
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary
@@ -2633,7 +2763,7 @@ private fun ConversationScreen(
     ) { padding ->
         val underHeader = if(isLoadingMessages || messageError.isNotBlank()) 0.dp else padding.calculateTopPadding()
         val underInput = minOf(padding.calculateBottomPadding(), 80.dp)
-        if (activeChat && !isLoadingMessages && chat.peerId != null && chat.channelId != null &&
+        if (panel.isEmpty() && activeChat && !isLoadingMessages && chat.peerId != null && chat.channelId != null &&
             sessionToken != null && !showAttachmentMenu && toolsMenu.isEmpty() && selected == null) {
             DirectReadMarks(serverUrl,sessionToken,chat.channelId,messages,messageListState,underHeader,underInput)
         }
@@ -2718,7 +2848,7 @@ private fun ConversationScreen(
                                     onHorizontalDrag={ _,dx -> distance=(distance+dx).coerceIn(-threshold*1.35f,threshold*1.35f) },
                                     onDragCancel={distance=0f},
                                     onDragEnd={
-                                        if (!busy && message.postId.isNotBlank()) {
+                                        if (!busy && marked.isEmpty() && message.postId.isNotBlank()) {
                                             when (messageSwipe(distance, threshold)) {
                                                 MessageSwipe.REPLY -> { showEmojiPicker=false; reply=message }
                                                 MessageSwipe.FORWARD -> choose(message,"forward")
@@ -2729,7 +2859,11 @@ private fun ConversationScreen(
                                     }
                                 )
                             }
-                            .combinedClickable(onLongClickLabel="Действия",onLongClick={choose(message,"menu")},onClickLabel="Реакции",onClick={choose(message,"reactions")}),
+                            .then(if(message.postId in marked) Modifier.border(3.dp,MaterialTheme.colorScheme.tertiary,RoundedCornerShape(21.dp)) else Modifier)
+                            .combinedClickable(onLongClickLabel="Действия",onLongClick={if(marked.isEmpty())choose(message,"menu")},onClickLabel=if(marked.isEmpty())"Реакции" else "Выделить",onClick={
+                                if(marked.isEmpty()) choose(message,"reactions")
+                                else if(message.postId.isNotBlank()) marked=if(message.postId in marked) marked-message.postId else marked+message.postId
+                            }),
                         shape = RoundedCornerShape(21.dp,21.dp,if(message.mine) 5.dp else 21.dp,if(message.mine) 21.dp else 5.dp),
                         color = when {
                             green && message.mine -> Color(0xFFD9FDD3)
@@ -2741,7 +2875,7 @@ private fun ConversationScreen(
                         Column(Modifier.widthIn(max = 340.dp).padding(horizontal = 10.dp, vertical = 6.dp)) {
                             if(message.replyId.isNotBlank()) {
                                 val original = messages.firstOrNull { it.postId==message.replyId }
-                                Column(Modifier.fillMaxWidth().background(ink.copy(alpha=.12f),RoundedCornerShape(10.dp)).padding(8.dp)) {
+                                Column(Modifier.fillMaxWidth().clickable {jumpTo(message.replyId)}.background(ink.copy(alpha=.12f),RoundedCornerShape(10.dp)).padding(8.dp)) {
                                     Text("Ответ",color=ink,fontSize=12.sp,fontWeight=FontWeight.Bold)
                                     Text(original?.summary() ?: "Исходное сообщение недоступно",color=ink,maxLines=2,overflow=TextOverflow.Ellipsis,fontSize=13.sp)
                                 }
@@ -2767,8 +2901,8 @@ private fun ConversationScreen(
                                         }
                                     },
                                     color = ink,
-                                    fontSize = 16.sp,
-                                    lineHeight = 21.sp
+                                    fontSize = sizeSp.sp,
+                                    lineHeight = (sizeSp+5).sp
                                 )
                             } else {
                                 if (message.audioFileId != null && sessionToken != null) {
@@ -2783,7 +2917,7 @@ private fun ConversationScreen(
                                     )
                                 } else {
                                     if (message.text.isNotBlank()) {
-                                        Text(chatLinks(message.text,context), color = ink, fontSize = 16.sp, lineHeight = 21.sp)
+                                        Text(chatLinks(message.text,context), color = ink, fontSize = sizeSp.sp, lineHeight = (sizeSp+5).sp)
                                     }
                                     message.attachments.forEach { attachment ->
                                         AttachmentMessageBubble(attachment, serverUrl, sessionToken ?: return@forEach)
@@ -2805,6 +2939,13 @@ private fun ConversationScreen(
                                             )
                                         }
                                     }
+                                }
+                            }
+                            optionsOf(message.text).forEachIndexed { index,option ->
+                                val voters=message.reactions[numbers[index]].orEmpty()
+                                Row(Modifier.fillMaxWidth().clickable(enabled=!busy){react(message,numbers[index])}.padding(vertical=8.dp)) {
+                                    Text((if(currentUserId in voters) "☑ " else "☐ ")+option,Modifier.weight(1f),color=ink)
+                                    Text(voters.size.toString(),color=ink)
                                 }
                             }
                             if(message.edited) Text("изменено",fontSize=11.sp,color=ink.copy(alpha=.85f))
@@ -2832,7 +2973,7 @@ private fun ConversationScreen(
 }
 
 @Composable
-private fun AttachmentMessageBubble(attachment: MessageAttachment, serverUrl: String, token: String) {
+internal fun AttachmentMessageBubble(attachment: MessageAttachment, serverUrl: String, token: String) {
     if (attachment.name.startsWith(ROUND_PREFIX) && attachment.name.endsWith(".mp4") && attachment.size in 1L..ROUND_LIMIT) {
         RoundAttachment(attachment,serverUrl,token)
         return
