@@ -26,25 +26,61 @@ internal class Shelf(ctx:android.content.Context,key:String) {
         prefs.edit().putStringSet("f:"+name,ids).apply()
     }
 }
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun FolderDialog(shelf:Shelf,initial:String,chats:List<ChatItem>,close:(String)->Unit) {
     var name by remember { mutableStateOf(initial) }
+    var query by remember { mutableStateOf("") }
     var ids by remember { mutableStateOf(shelf.groups[initial].orEmpty()) }
-    AlertDialog(onDismissRequest={close(initial)},title={Text("Папка чатов")},text={
-        Column {
-            OutlinedTextField(name,{name=it.take(28)},label={Text("Название")},singleLine=true)
-            LazyColumn(Modifier.heightIn(max=300.dp)) {
-                items(chats) { c ->
-                    Row(Modifier.fillMaxWidth().clickable {ids=if(c.id in ids) ids-c.id else ids+c.id}.padding(vertical=10.dp)) {
-                        Checkbox(c.id in ids,null)
-                        Text(c.name,Modifier.padding(start=10.dp))
+    var confirm by remember { mutableStateOf(false) }
+    val c=MaterialTheme.colorScheme
+    val shape=androidx.compose.foundation.shape.RoundedCornerShape(topStart=30.dp,topEnd=30.dp)
+    val clean=name.trim()
+    val duplicate=clean!=initial && (clean in shelf.groups || clean in listOf("Все","Личные","Каналы","Архив"))
+    ModalBottomSheet(onDismissRequest={close(initial)},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
+        shape=shape,dragHandle=null,containerColor=androidx.compose.ui.graphics.Color.Transparent,
+        scrimColor=androidx.compose.ui.graphics.Color.Black.copy(alpha=.28f)) {
+        Surface(color=c.surface.copy(alpha=.92f),shape=shape,border=glassEdge()) {
+            Column(Modifier.fillMaxWidth().fillMaxHeight(.85f).imePadding()
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.primary.copy(alpha=.09f),androidx.compose.ui.graphics.Color.Transparent)))
+                .padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("Папка чатов · "+ids.size,Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
+                    TextButton(onClick={close(initial)}){Text("Отмена")}
+                }
+                OutlinedTextField(name,{name=it.take(28)},Modifier.fillMaxWidth(),
+                    shape=androidx.compose.foundation.shape.RoundedCornerShape(18.dp),isError=duplicate,
+                    label={Text(if(duplicate)"Название занято" else "Название")},singleLine=true)
+                TextField(query,{query=it},Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("Найти чат")},
+                    shape=androidx.compose.foundation.shape.CircleShape,
+                    colors=TextFieldDefaults.colors(focusedIndicatorColor=androidx.compose.ui.graphics.Color.Transparent,
+                        unfocusedIndicatorColor=androidx.compose.ui.graphics.Color.Transparent))
+                LazyColumn(Modifier.weight(1f)) {
+                    val options=chats.filter{it.name.contains(query.trim(),true) && it.id !in shelf.archived}
+                    if(options.isEmpty())item { Text("Чаты не найдены",Modifier.padding(12.dp)) }
+                    items(options,key={it.id}) { chat ->
+                        Surface(checked=chat.id in ids,onCheckedChange={ids=if(it) ids+chat.id else ids-chat.id},
+                            shape=androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                            color=if(chat.id in ids)c.primary.copy(alpha=.10f) else androidx.compose.ui.graphics.Color.Transparent) {
+                            Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(horizontal=10.dp),
+                                verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                                Checkbox(chat.id in ids,null)
+                                Text(chat.name,Modifier.padding(start=12.dp),maxLines=2)
+                            }
+                        }
                     }
+                }
+                Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                    if(initial.isNotEmpty()) TextButton(onClick={
+                        if(confirm){shelf.folder(initial,null);close("")} else confirm=true
+                    }){Text(if(confirm)"Удалить папку?" else "Удалить",color=c.error)}
+                    Button(enabled=clean.isNotEmpty() && !duplicate,modifier=Modifier.weight(1f),onClick={
+                        if(initial.isNotEmpty() && initial!=clean) shelf.folder(initial,null)
+                        shelf.folder(clean,ids);close(clean)
+                    }){Text("Сохранить")}
                 }
             }
         }
-    },confirmButton={TextButton(enabled=name.isNotBlank() && (name.trim()==initial || name.trim() !in shelf.groups),onClick={
-        if(initial.isNotEmpty() && initial!=name.trim()) shelf.folder(initial,null)
-        shelf.folder(name.trim(),ids);close(name.trim())
-    }){Text("Сохранить")}},dismissButton={if(initial.isNotEmpty()) TextButton(onClick={shelf.folder(initial,null);close("")}){Text("Удалить папку")}})
+    }
 }
 @Composable internal fun GlobalSearch(server:String,token:String,chats:List<ChatItem>,initial:String,open:(ChatItem,String)->Unit,close:()->Unit) {
     var term by remember { mutableStateOf(initial) }

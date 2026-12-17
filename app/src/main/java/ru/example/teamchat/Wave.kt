@@ -83,7 +83,7 @@ internal suspend fun peaks(file:File,pcm:((java.nio.ShortBuffer,Int,Int)->Unit)?
 }
 
 @Composable
-internal fun AudioMessageBubble(fileId:String,serverUrl:String,token:String,time:String,mine:Boolean,read:Boolean,bytes:Long,sizeSp:Int=16) {
+internal fun AudioMessageBubble(fileId:String,serverUrl:String,token:String,time:String,mine:Boolean,read:Boolean,bytes:Long,sizeSp:Int=16,activeId:String="",selectVoice:(String)->Unit={},finished:()->Unit={}) {
     val context=LocalContext.current
     val owner=androidx.lifecycle.compose.LocalLifecycleOwner.current
     val file=remember(fileId,token) {File.createTempFile("voice-", ".m4a",context.cacheDir)}
@@ -100,6 +100,23 @@ internal fun AudioMessageBubble(fileId:String,serverUrl:String,token:String,time
     var started by remember(file) {mutableStateOf(false)}
     var speed by remember(file){mutableFloatStateOf(1f)}
     val currentSpeed by rememberUpdatedState(speed)
+    val endAction by rememberUpdatedState(finished)
+    val chooseVoice by rememberUpdatedState(selectVoice)
+    val currentId by rememberUpdatedState(activeId)
+    EarPlayback(player,playing)
+    LaunchedEffect(activeId,file) {
+        if(activeId==fileId) {
+            if(!playing && owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)){
+                wanted=true
+                if(ready) { player.start();runCatching {player.playbackParams=player.playbackParams.setSpeed(currentSpeed)};playing=true }
+                else if(!started || failed){failed=false;attempt++}
+            }
+        } else {
+            if(playing) player.pause()
+            playing=false
+            wanted=false
+        }
+    }
     fun playVoice() {
         player.start()
         if(runCatching { player.playbackParams=player.playbackParams.setSpeed(currentSpeed) }.isFailure) speed=1f
@@ -110,10 +127,11 @@ internal fun AudioMessageBubble(fileId:String,serverUrl:String,token:String,time
             if(event==androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
                 if(playing) player.pause()
                 wanted=false;playing=false
+                if(currentId==fileId) chooseVoice("")
             }
         }
         owner.lifecycle.addObserver(observer)
-        player.setOnCompletionListener {playing=false;wanted=false;progress=0f;it.seekTo(0)}
+        player.setOnCompletionListener {playing=false;wanted=false;progress=0f;it.seekTo(0);if(currentId==fileId)endAction()}
         player.setOnErrorListener { _,_,_ -> failed=true;playing=false;ready=false;wanted=false;true }
         player.setOnPreparedListener {
             duration=it.duration.coerceAtLeast(1)
@@ -123,6 +141,7 @@ internal fun AudioMessageBubble(fileId:String,serverUrl:String,token:String,time
             }
         }
         onDispose {
+            if(currentId==fileId) chooseVoice("")
             owner.lifecycle.removeObserver(observer)
             player.release()
             file.delete()
@@ -159,12 +178,8 @@ internal fun AudioMessageBubble(fileId:String,serverUrl:String,token:String,time
     Column(Modifier.width(256.dp)) {
     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
         IconButton(onClick={
-            when {
-                failed -> {failed=false;wanted=true;attempt++}
-                !ready -> {wanted=!wanted;if(!started) attempt++}
-                playing -> {player.pause();playing=false;wanted=false}
-                else -> {playVoice();wanted=true}
-            }
+            if(failed && activeId==fileId){failed=false;wanted=true;attempt++}
+            else selectVoice(if(activeId==fileId) "" else fileId)
         },modifier=Modifier.size(48.dp)) {
             if(wanted && !ready) CircularProgressIndicator(Modifier.size(20.dp))
             else Icon(if(failed) Icons.Default.Refresh else if(playing) Icons.Default.Pause else Icons.Default.PlayArrow,

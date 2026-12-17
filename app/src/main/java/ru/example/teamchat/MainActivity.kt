@@ -1769,7 +1769,8 @@ private fun ChatList(
                         shape = CircleShape,
                         border = glassEdge(), color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha=.55f)
                     ) {
-                        Text(label, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, fontSize = 14.sp)
+                        val count=if(custom) chats.sumOf { if(it.id in shelf.groups[label].orEmpty() && it.id !in shelf.archived) it.unread else 0 } else 0
+                        Text(if(count>0) "$label · $count" else label, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, fontSize = 14.sp)
                     }
                 }
             }
@@ -1900,7 +1901,10 @@ private fun ConversationScreen(
     val prefs=remember{context.getSharedPreferences("message-font",0)}
     var sizeSp by remember{mutableStateOf(prefs.getInt("size",16))}
     var marked by remember(chat.id){mutableStateOf(emptySet<String>())}
-    val batch=messages.filter{it.postId in marked}
+    val batch=if(marked.isEmpty()) emptyList() else messages.filter{it.postId in marked}
+    val byId by remember(chat.id) { androidx.compose.runtime.derivedStateOf { messages.associateBy { it.postId } } }
+    var voiceId by remember(chat.id){ mutableStateOf("") }
+    var removing by remember(chat.id){ mutableStateOf(emptySet<String>()) }
     fun jumpTo(id:String){
         val index=messages.indexOfFirst{it.postId==id}
         if(index<0){sourceId=id;panel="media"}
@@ -1952,9 +1956,18 @@ private fun ConversationScreen(
         if(index < 0) return
         val last = index == messages.lastIndex
         val updated = change(messages[index])
-        if(updated == null) messages.removeAt(index) else messages[index] = updated
+        if(updated == null) {
+            removing=removing+item.postId
+            screenScope.launch(start=kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                try {delay(355)} finally {
+                    messages.removeAll { it.postId==item.postId }
+                    removing=removing-item.postId
+                    if(last) onLastChanged(messages.lastOrNull())
+                }
+            }
+        } else messages[index] = updated
         if(reply?.postId == item.postId) reply = updated
-        if(last && (updated == null || updated.text != item.text)) onLastChanged(messages.lastOrNull())
+        if(last && updated != null && updated.text != item.text) onLastChanged(messages.lastOrNull())
     }
     fun react(item: MessageItem, emoji: String) {
         val user = currentUserId ?: return
@@ -2799,8 +2812,8 @@ private fun ConversationScreen(
                 LaunchedEffect(pop) { if (pop.value < 1f) pop.animateTo(1f,tween(220)) }
                 Row(Modifier.fillMaxWidth().animateItem(
                     fadeInSpec = tween(210), placementSpec = tween(235, easing = FastOutSlowInEasing),
-                    fadeOutSpec = tween(195)
-                ), horizontalArrangement = if (message.mine) Arrangement.End else Arrangement.Start) {
+                    fadeOutSpec = null
+                ).dissolve(message.postId in removing), horizontalArrangement = if (message.mine) Arrangement.End else Arrangement.Start) {
                     val outgoing = message.mine && message.audioFileId == null && message.attachments.isEmpty()
                     val green = MaterialTheme.colorScheme.primary == Emerald
                     val ink = if(outgoing && !green) Color.White else MaterialTheme.colorScheme.onSurface
@@ -2831,7 +2844,7 @@ private fun ConversationScreen(
                                         Box(Modifier.weight(1f).height(48.dp).clip(CircleShape)
                                             .background(if(mine) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                                             .clickable { react(message,name) },contentAlignment=Alignment.Center) {
-                                            Text(symbol,fontSize=24.sp)
+                                            Text(symbol,fontSize=24.sp,modifier=Modifier.bounceOnce(name))
                                         }
                                     }
                                 }
@@ -2877,7 +2890,7 @@ private fun ConversationScreen(
                     ) {
                         Column(Modifier.widthIn(max = 340.dp).padding(horizontal = 10.dp, vertical = 6.dp)) {
                             if(message.replyId.isNotBlank()) {
-                                val original = messages.firstOrNull { it.postId==message.replyId }
+                                val original = byId[message.replyId]
                                 Column(Modifier.fillMaxWidth().clickable {jumpTo(message.replyId)}.background(ink.copy(alpha=.12f),RoundedCornerShape(10.dp)).padding(8.dp)) {
                                     Text("Ответ",color=ink,fontSize=12.sp,fontWeight=FontWeight.Bold)
                                     Text(original?.summary() ?: "Исходное сообщение недоступно",color=ink,maxLines=2,overflow=TextOverflow.Ellipsis,fontSize=13.sp)
@@ -2916,7 +2929,14 @@ private fun ConversationScreen(
                                         message.mine,
                                         message.read,
                                         message.attachments.firstOrNull { it.id==message.audioFileId }?.size ?: 0L,
-                                        sizeSp
+                                        sizeSp,voiceId,{if(it.isNotBlank() || voiceId==message.audioFileId) voiceId=it},{
+                                            val pos=messages.indexOfFirst { it.postId==message.postId }
+                                            val next=if(pos>=0) messages.getOrNull(pos+1) else null
+                                            voiceId=next?.audioFileId.orEmpty()
+                                            if(voiceId.isNotBlank() && messageListState.layoutInfo.visibleItemsInfo.none { it.index==pos+2 }) {
+                                                screenScope.launch {messageListState.scrollToItem(pos+2)}
+                                            }
+                                        }
                                     )
                                 } else {
                                     if (message.text.isNotBlank()) {
@@ -2951,7 +2971,7 @@ private fun ConversationScreen(
                                     group.forEach { (name,users) ->
                                         val mine=currentUserId!=null && currentUserId in users
                                         Text((quickEmoji[name] ?: ":$name:".displayEmoji())+" "+users.size, color=ink,fontSize=14.sp,maxLines=1,
-                                            modifier=Modifier.padding(top=4.dp).clip(CircleShape).background(ink.copy(alpha=if(mine) .25f else .10f)).clickable { react(message,name) }.padding(horizontal=8.dp,vertical=5.dp))
+                                            modifier=Modifier.bounceOnce(name to users).padding(top=4.dp).clip(CircleShape).background(ink.copy(alpha=if(mine) .25f else .10f)).clickable { react(message,name) }.padding(horizontal=8.dp,vertical=5.dp))
                                     }
                                 }
                             }
@@ -2980,6 +3000,7 @@ internal fun AttachmentMessageBubble(attachment: MessageAttachment, serverUrl: S
     var isOpening by remember(attachment.id) { mutableStateOf(false) }
     var error by remember(attachment.id) { mutableStateOf("") }
     val isImage = attachment.mimeType.startsWith("image/")
+    val sticker=attachment.name=="bolivar.png"
 
     var viewer by remember(attachment.id) { mutableStateOf(false) }
     if(viewer) MediaDialog(serverUrl,token,attachment) { viewer=false }
@@ -2988,9 +3009,10 @@ internal fun AttachmentMessageBubble(attachment: MessageAttachment, serverUrl: S
         return
     }
     if (isImage) {
-        LaunchedEffect(attachment.id) {
-            preview = withContext(Dispatchers.IO) {
-                runCatching { decodeAvatar(MattermostApi(serverUrl).downloadFile(attachment.id, token)) }.getOrNull()
+        LaunchedEffect(attachment.id,serverUrl,token) {
+            val cacheKey=serverUrl+"|"+java.util.UUID.nameUUIDFromBytes(token.toByteArray())+"|"+attachment.id
+            preview = recentPreviews.get(cacheKey) ?: withContext(Dispatchers.IO) {
+                runCatching { decodeAvatar(MattermostApi(serverUrl).downloadFile(attachment.id, token)) }.getOrNull()?.also {recentPreviews.put(cacheKey,it)}
             }
         }
         Column {
@@ -3002,13 +3024,13 @@ internal fun AttachmentMessageBubble(attachment: MessageAttachment, serverUrl: S
                     contentAlignment = Alignment.Center
                 ) {
                     if (preview != null) {
-                        Image(preview!!, contentDescription = attachment.name, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                        Image(preview!!, contentDescription = attachment.name, modifier = Modifier.fillMaxSize().then(if(sticker) Modifier.bounceOnce(attachment.id,true) else Modifier), contentScale = ContentScale.Fit)
                     } else {
                         CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.dp)
                     }
                 }
             }
-            Text(attachment.name, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if(!sticker) Text(attachment.name, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (error.isNotBlank()) Text(error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
         }
     } else {
