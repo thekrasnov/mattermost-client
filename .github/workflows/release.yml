@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   release:
-    if: github.event.before == 'ac11a16994e4d5e9828f9a593b5e6e69481db833'
+    if: github.event.before == '88df905b85b6c6d5e843792346e2e486457bd58f'
     runs-on: ubuntu-latest
     env:
       RELEASE_TAG: v0.6.27
@@ -17,7 +17,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v7
         with:
-          ref: ac11a16994e4d5e9828f9a593b5e6e69481db833
+          ref: cbab60cefd6488a9c9ff1851ca591cff844c813d
 
       - name: Set up Java
         uses: actions/setup-java@v6
@@ -68,4 +68,4 @@ jobs:
       - name: Publish APK as a GitHub Release asset
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$RELEASE_TAG" app/build/outputs/apk/release/app-release.apk --title "$RELEASE_TAG" --generate-notes --target ac11a16994e4d5e9828f9a593b5e6e69481db833
+        run: gh release create "$RELEASE_TAG" app/build/outputs/apk/release/app-release.apk --title "$RELEASE_TAG" --generate-notes --target cbab60cefd6488a9c9ff1851ca591cff844c813d
