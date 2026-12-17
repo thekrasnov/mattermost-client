@@ -1,4 +1,6 @@
 package ru.example.teamchat
+import androidx.compose.material.icons.twotone.*
+import androidx.compose.material.icons.automirrored.twotone.*
 
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -104,7 +106,7 @@ internal fun ArchiveMedia(server:String,token:String,channel:String,me:String,or
                     Text(title,color=colors.onSurfaceVariant,fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                 }
                 IconButton(onClick=close,colors=IconButtonDefaults.iconButtonColors(containerColor=colors.surface.copy(alpha=.72f))){
-                    Icon(Icons.Default.Close,"Закрыть",Modifier.size(20.dp))
+                    GlassIcon(Icons.TwoTone.Close,"Закрыть",Modifier.size(20.dp))
                 }
             }
             if(!single) Surface(shape=RoundedCornerShape(22.dp),color=colors.surfaceVariant.copy(alpha=.62f),border=glassEdge()){
@@ -154,7 +156,7 @@ internal fun ArchiveMedia(server:String,token:String,channel:String,me:String,or
                                 TextButton(onClick={busy=true;attempt++}) {Text("Повторить")}
                             }
                             !single && groups.isEmpty() -> {
-                                Icon(listOf(Icons.Default.Photo,Icons.Default.Folder,Icons.Default.Link)[tab],null,
+                                GlassIcon(listOf(Icons.TwoTone.Photo,Icons.TwoTone.Folder,Icons.TwoTone.Link)[tab],null,
                                     Modifier.padding(12.dp).size(34.dp),tint=colors.primary)
                                 Text(if(more)"В этой части переписки ничего нет" else listOf("Нет фото и видео","Нет файлов","Нет ссылок")[tab],
                                     color=colors.onSurfaceVariant)
@@ -225,13 +227,13 @@ private fun MediaCell(file:MessageAttachment,server:String,token:String,
         if(bitmap!=null) Image(bitmap,file.name,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
         else if(loading) CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)
         else Column(Modifier.padding(6.dp),horizontalAlignment=Alignment.CenterHorizontally){
-            Icon(if(file.movie) Icons.Default.Videocam else Icons.Default.Photo,null,tint=colors.primary)
+            GlassIcon(if(file.movie) Icons.TwoTone.Videocam else Icons.TwoTone.Photo,null,tint=colors.primary)
             Text(file.name,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis,color=colors.onSurfaceVariant)
         }
         if(file.movie) Row(Modifier.align(Alignment.BottomStart).padding(5.dp)
             .background(Color.Black.copy(alpha=.65f),CircleShape).padding(horizontal=6.dp,vertical=2.dp),
             verticalAlignment=Alignment.CenterVertically){
-            Icon(Icons.Default.PlayArrow,"Видео",Modifier.size(14.dp),tint=Color.White)
+            GlassIcon(Icons.TwoTone.PlayArrow,"Видео",Modifier.size(14.dp),tint=Color.White)
             Text(formatAttachmentSize(file.size),fontSize=10.sp,color=Color.White,maxLines=1)
         }
     }
@@ -265,7 +267,7 @@ private fun ResourceRow(entry:Entry,server:String,token:String){
                 contentAlignment=Alignment.Center){
                 val extension=file?.name?.substringAfterLast('.',"").orEmpty()
                 if(extension.length in 1..4) Text(extension.uppercase(),fontSize=11.sp,fontWeight=FontWeight.Bold,color=colors.primary)
-                else Icon(if(file==null) Icons.Default.Link else Icons.Default.Description,null,tint=colors.primary)
+                else GlassIcon(if(file==null) Icons.TwoTone.Link else Icons.TwoTone.Description,null,tint=colors.primary)
             }
             Column(Modifier.weight(1f)){
                 Text(file?.name ?: uri.host.orEmpty(),fontWeight=FontWeight.SemiBold,maxLines=2,
@@ -274,7 +276,7 @@ private fun ResourceRow(entry:Entry,server:String,token:String){
                     fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis,color=colors.onSurfaceVariant)
             }
             if(opening) CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp)
-            else Icon(Icons.Default.OpenInNew,"Открыть",Modifier.size(18.dp),tint=colors.onSurfaceVariant)
+            else GlassIcon(Icons.TwoTone.OpenInNew,"Открыть",Modifier.size(18.dp),tint=colors.onSurfaceVariant)
         }
     }
 }

@@ -1,4 +1,6 @@
 package ru.example.teamchat
+import androidx.compose.material.icons.twotone.*
+import androidx.compose.material.icons.automirrored.twotone.*
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -102,7 +104,7 @@ internal fun SendSheet(poll:Boolean,draft:String,valid:Boolean,close:()->Unit,
                     Text(if(poll)"Опрос" else if(later)"Отправить позже" else "Отправка сообщения",
                         Modifier.weight(1f),fontSize=20.sp,fontWeight=FontWeight.Bold)
                     IconButton(onClick=close,modifier=Modifier.background(c.surface.copy(alpha=.65f),CircleShape)){
-                        Icon(Icons.Default.Close,"Закрыть")
+                        GlassIcon(Icons.TwoTone.Close,"Закрыть")
                     }
                 }
                 if(poll) pollFields() else {
@@ -138,7 +140,7 @@ internal fun SendSheet(poll:Boolean,draft:String,valid:Boolean,close:()->Unit,
                     color=c.surface.copy(alpha=.7f),border=glassEdge()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=8.dp),
                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                        Icon(if(quiet)Icons.Default.NotificationsOff else Icons.Default.Notifications,null,tint=c.primary)
+                        GlassIcon(if(quiet)Icons.TwoTone.NotificationsOff else Icons.TwoTone.Notifications,null,tint=c.primary)
                         Text("Без звука",Modifier.weight(1f),fontWeight=FontWeight.Medium)
                         Switch(checked=quiet,onCheckedChange=null)
                     }

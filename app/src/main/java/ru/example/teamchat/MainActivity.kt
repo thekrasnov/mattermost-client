@@ -1,4 +1,6 @@
 package ru.example.teamchat
+import androidx.compose.material.icons.twotone.*
+import androidx.compose.material.icons.automirrored.twotone.*
 
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.InlineTextContent
@@ -1274,7 +1276,7 @@ private fun MainSection(
                 actions = { if(section=="Чаты" || section=="Работа") createRoom() },
                 navigationIcon = {
                     if (section == "Настройки") IconButton(onClick = { onSection("Профиль") }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад")
+                        GlassIcon(Icons.AutoMirrored.TwoTone.ArrowBack, "Назад")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = panelTint(bar=true))
@@ -1304,10 +1306,10 @@ private fun MainSection(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val items = listOf(
-                            Triple("Чаты", Icons.Default.ChatBubbleOutline, ""),
-                            Triple("Контакты", Icons.Default.Contacts, ""),
-                            Triple("Работа", androidx.compose.material.icons.Icons.Default.Work, ""),
-                            Triple("Профиль", Icons.Default.PersonOutline, "")
+                            Triple("Чаты", Icons.TwoTone.Forum, ""),
+                            Triple("Контакты", Icons.TwoTone.Contacts, ""),
+                            Triple("Работа", androidx.compose.material.icons.Icons.TwoTone.Work, ""),
+                            Triple("Профиль", Icons.TwoTone.Person, "")
                         )
                         items.sortedBy { tabs.indexOf(it.first) }.forEach { (label, icon, _) ->
                             val selected = section == label || (section == "Настройки" && label == "Профиль")
@@ -1325,8 +1327,8 @@ private fun MainSection(
                                 androidx.compose.material3.BadgedBox(badge={
                                     if(total>0) Badge { Text(if(total>99) "99+" else total.toString()) }
                                 }) {
-                                    Icon(icon,contentDescription=if(total>0) "Чаты, непрочитанных: $total" else label,
-                                        tint=if(selected) navSelectedColor else navTextColor,modifier=Modifier.size(19.dp))
+                                    GlassIcon(icon,contentDescription=if(total>0) "Чаты, непрочитанных: $total" else label,
+                                        tint=if(selected) navSelectedColor else navTextColor,modifier=Modifier.size(23.dp))
                                 }
                                 Spacer(Modifier.height(2.dp))
                                 Text(label, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -1438,7 +1440,7 @@ private fun SettingsScreen(
                             IconButton(enabled = index + step in tabs.indices, onClick = {
                                 reorder(tabs.toMutableList().apply { add(index + step, removeAt(index)) })
                             }) {
-                                Icon(if(step < 0) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                GlassIcon(if(step < 0) Icons.TwoTone.KeyboardArrowUp else Icons.TwoTone.KeyboardArrowDown,
                                     label + if(step < 0) " раньше" else " позже")
                             }
                         }
@@ -1616,7 +1618,7 @@ private fun ConnectionOnboardingScreen(
             modifier = Modifier.size(68.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.ChatBubbleOutline, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
+                GlassIcon(Icons.TwoTone.Forum, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
             }
         }
         Spacer(Modifier.height(18.dp))
@@ -1728,7 +1730,7 @@ private fun ChatList(
                 color = panelTint(bar=true)
             ) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    GlassIcon(Icons.TwoTone.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(10.dp))
                     BasicTextField(
                         value = search,
@@ -1836,7 +1838,7 @@ private fun ChatRow(archived:Boolean,archive:()->Unit,chat: ChatItem, extras: Ch
         }
         Box {
             IconButton(onClick = { menuExpanded = true }) {
-                Icon(Icons.Default.MoreVert, "Действия с чатом", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                GlassIcon(Icons.TwoTone.MoreVert, "Действия с чатом", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             GlassMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                 DropdownMenuItem(
@@ -2034,21 +2036,21 @@ private fun ConversationScreen(
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Text(item.summary(),Modifier.weight(1f).padding(start=12.dp),fontSize=15.sp,
                             color=colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
-                        IconButton(onClick=close) { Icon(Icons.Default.Close,"Закрыть") }
+                        IconButton(onClick=close) { GlassIcon(Icons.TwoTone.Close,"Закрыть") }
                     }
                     Spacer(Modifier.height(8.dp))
                     Surface(shape=RoundedCornerShape(22.dp),color=colors.surfaceVariant.copy(alpha=.78f),
                         contentColor=colors.onSurface,border=glassEdge()) {
                         Column {
                             val actions = listOf(
-                                Triple("reply","Ответить",Icons.AutoMirrored.Filled.Reply),
-                                Triple("pin",if(item.pinned) "Открепить" else "Закрепить",Icons.Default.PushPin),
-                                Triple("copy","Копировать",Icons.Default.ContentCopy),
-                                Triple("select","Выделить",Icons.Default.CheckCircle),
-                                Triple("save","В избранное",Icons.Default.Star),
-                                Triple("forward","Переслать",Icons.AutoMirrored.Filled.Forward),
-                                Triple("edit","Изменить",Icons.Default.Edit),
-                                Triple("delete","Удалить",Icons.Default.Delete)
+                                Triple("reply","Ответить",Icons.AutoMirrored.TwoTone.Reply),
+                                Triple("pin",if(item.pinned) "Открепить" else "Закрепить",Icons.TwoTone.PushPin),
+                                Triple("copy","Копировать",Icons.TwoTone.ContentCopy),
+                                Triple("select","Выделить",Icons.TwoTone.CheckCircle),
+                                Triple("save","В избранное",Icons.TwoTone.Star),
+                                Triple("forward","Переслать",Icons.AutoMirrored.TwoTone.Forward),
+                                Triple("edit","Изменить",Icons.TwoTone.Edit),
+                                Triple("delete","Удалить",Icons.TwoTone.Delete)
                             ).filter { (key,_,_) -> when(key) {
                                 "copy" -> item.text.isNotBlank() && item.audioFileId==null
                                 "edit" -> item.mine && item.text.isNotBlank() && item.audioFileId==null
@@ -2083,7 +2085,7 @@ private fun ConversationScreen(
                                         else -> mode=key
                                     }
                                 }.padding(horizontal=18.dp,vertical=16.dp), verticalAlignment=Alignment.CenterVertically) {
-                                    Icon(icon,null,tint=if(key=="delete") colors.error else colors.primary)
+                                    GlassIcon(icon,null,tint=if(key=="delete") colors.error else colors.primary)
                                     Text(label,Modifier.padding(start=18.dp),fontSize=17.sp,color=if(key=="delete") colors.error else colors.onSurface)
                                 }
                             }
@@ -2104,23 +2106,23 @@ private fun ConversationScreen(
                     verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Text("Переслать",Modifier.weight(1f),fontSize=24.sp,fontWeight=FontWeight.Bold)
-                        IconButton(onClick=close) { Icon(Icons.Default.Close,"Закрыть") }
+                        IconButton(onClick=close) { GlassIcon(Icons.TwoTone.Close,"Закрыть") }
                     }
                     Surface(shape=RoundedCornerShape(18.dp),color=colors.secondaryContainer,border=glassEdge()) {
                         Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
-                            Icon(Icons.AutoMirrored.Filled.Forward,null,tint=colors.primary)
+                            GlassIcon(Icons.AutoMirrored.TwoTone.Forward,null,tint=colors.primary)
                             Text(item.summary(),Modifier.padding(start=10.dp),maxLines=2,overflow=TextOverflow.Ellipsis,color=colors.onSurface)
                         }
                     }
                     val target=destination
                     if(target==null) {
                         Row(Modifier.fillMaxWidth().clip(CircleShape).background(colors.surfaceVariant).border(glassEdge(),CircleShape).padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
-                            Icon(Icons.Default.Search,null,tint=colors.onSurfaceVariant)
+                            GlassIcon(Icons.TwoTone.Search,null,tint=colors.onSurfaceVariant)
                             BasicTextField(value=query,onValueChange={query=it},singleLine=true,
                                 modifier=Modifier.weight(1f).padding(12.dp),cursorBrush=androidx.compose.ui.graphics.SolidColor(colors.primary),
                                 textStyle=MaterialTheme.typography.bodyLarge.copy(color=colors.onSurface),
                                 decorationBox={inner -> Box { if(query.isEmpty()) Text("Поиск чатов",color=colors.onSurfaceVariant); inner() } })
-                            if(query.isNotEmpty()) IconButton(onClick={query=""}) { Icon(Icons.Default.Close,"Очистить") }
+                            if(query.isNotEmpty()) IconButton(onClick={query=""}) { GlassIcon(Icons.TwoTone.Close,"Очистить") }
                         }
                     }
                     val matches=if(target!=null) listOf(target) else targets.filter { it.channelId!=null && it.id!=chat.id && it.name.contains(query.trim(),true) }.sortedByDescending { it.lastActivityAt }
@@ -2133,7 +2135,7 @@ private fun ConversationScreen(
                                     Text(choice.name,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
                                     Text(if(target!=null) "Изменить получателя" else if(choice.isChannel) "Канал" else "Чат",color=colors.onSurfaceVariant,fontSize=13.sp)
                                 }
-                                Icon(Icons.Default.ChevronRight,null,tint=colors.primary)
+                                GlassIcon(Icons.TwoTone.ChevronRight,null,tint=colors.primary)
                             }
                         }
                     }
@@ -2147,7 +2149,7 @@ private fun ConversationScreen(
                                 android.widget.Toast.makeText(context,"Переслано: "+sent.size+" из "+source.size+" · "+target.name,1).show()
                             }
                         }  }) {
-                            Icon(Icons.AutoMirrored.Filled.Send,null)
+                            GlassIcon(Icons.AutoMirrored.TwoTone.Send,null)
                             Text("Переслать",Modifier.padding(start=10.dp))
                         }
                     }
@@ -2482,7 +2484,7 @@ private fun ConversationScreen(
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=18.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Text("Вложения",Modifier.weight(1f),fontSize=24.sp,fontWeight=FontWeight.Bold)
-                    IconButton(onClick=dismiss) { Icon(Icons.Default.Close,"Закрыть") }
+                    IconButton(onClick=dismiss) { GlassIcon(Icons.TwoTone.Close,"Закрыть") }
                 }
                 previews.chunked(3).forEach { group ->
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -2502,14 +2504,14 @@ private fun ConversationScreen(
                             Box(Modifier.weight(1f).height(104.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.secondaryContainer)) {
                                 preview?.let { Image(it,"Фото",Modifier.fillMaxSize(),contentScale=ContentScale.Crop) }
                                 IconButton(onClick={previews=previews-uri},modifier=Modifier.align(Alignment.TopEnd)) {
-                                    Icon(Icons.Default.Close,"Убрать фото",Modifier.background(Color.Black.copy(alpha=.55f),CircleShape).padding(3.dp),tint=Color.White)
+                                    GlassIcon(Icons.TwoTone.Close,"Убрать фото",Modifier.background(Color.Black.copy(alpha=.55f),CircleShape).padding(3.dp),tint=Color.White)
                                 }
                             }
                         }
                     }
                 }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
-                    listOf(Triple("Камера",Icons.Default.PhotoCamera,Color(0xFF178776)),Triple("Фото",Icons.Default.InsertPhoto,Color(0xFF0076EE)),Triple("Файл",Icons.Default.InsertDriveFile,Color(0xFF7950D7))).forEachIndexed { index,(label,icon,tint) ->
+                    listOf(Triple("Камера",Icons.TwoTone.PhotoCamera,Color(0xFF178776)),Triple("Фото",Icons.TwoTone.InsertPhoto,Color(0xFF0076EE)),Triple("Файл",Icons.TwoTone.InsertDriveFile,Color(0xFF7950D7))).forEachIndexed { index,(label,icon,tint) ->
                         if(index>=2 && previews.isNotEmpty() || index!=2 && previews.size==5) return@forEachIndexed
                         Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).clickable {
                             runCatching {
@@ -2527,7 +2529,7 @@ private fun ConversationScreen(
                                 }
                             }.onFailure { android.widget.Toast.makeText(context,"Не удалось открыть: "+label,android.widget.Toast.LENGTH_SHORT).show() }
                         }.padding(vertical=10.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                            Icon(icon,null,Modifier.size(58.dp).background(Brush.verticalGradient(listOf(tint.copy(alpha=.72f),tint)),CircleShape).border(glassEdge(),CircleShape).padding(15.dp),tint=Color.White)
+                            GlassIcon(icon,null,Modifier.size(58.dp).background(Brush.verticalGradient(listOf(tint.copy(alpha=.72f),tint)),CircleShape).border(glassEdge(),CircleShape).padding(15.dp),tint=Color.White)
                             Spacer(Modifier.height(6.dp))
                             Text(label,fontSize=14.sp)
                         }
@@ -2557,13 +2559,13 @@ private fun ConversationScreen(
                         }
                     }
                 },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
+                navigationIcon = { IconButton(onClick = onBack) { GlassIcon(Icons.AutoMirrored.TwoTone.ArrowBack, "Назад") } },
                 actions = {
                     if(chat.peerId!=null && chat.channelId!=null && sessionToken!=null && currentUserId!=null) CallButton(chat,serverUrl,sessionToken,currentUserId)
-                    IconButton(onClick={toolsMenu="search"}) {Icon(Icons.Default.Search,"Поиск в переписке")}
+                    IconButton(onClick={toolsMenu="search"}) {GlassIcon(Icons.TwoTone.Search,"Поиск в переписке")}
                     var options by remember{mutableStateOf(false)}
                     Box {
-                    IconButton(onClick={options=true}) {Icon(Icons.Default.MoreVert,"Настройки чата и закреплённые сообщения")}
+                    IconButton(onClick={options=true}) {GlassIcon(Icons.TwoTone.MoreVert,"Настройки чата и закреплённые сообщения")}
                     GlassMenu(expanded=options,onDismissRequest={options=false}){
                         DropdownMenuItem(text={Text("Материалы чата")},onClick={options=false;sourceId="";panel="media"})
                         DropdownMenuItem(text={Text("Создать опрос")},enabled=cache!=null && !isSending,onClick={options=false;panel="poll"})
@@ -2580,7 +2582,7 @@ private fun ConversationScreen(
             Column {
                 if(marked.isNotEmpty()) Surface {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){
-                        IconButton(onClick={marked=emptySet()}){Icon(Icons.Default.Close,"Снять выделение")}
+                        IconButton(onClick={marked=emptySet()}){GlassIcon(Icons.TwoTone.Close,"Снять выделение")}
                         Text("Выбрано: "+batch.size)
                         TextButton(enabled=!busy && batch.isNotEmpty(),onClick={choose(batch.first(),"forward")}){Text("Переслать")}
                         TextButton(enabled=!busy && batch.isNotEmpty() && batch.all{it.mine},onClick={panel="deleteMany"}){Text("Удалить")}
@@ -2594,7 +2596,7 @@ private fun ConversationScreen(
                                 Modifier.weight(1f).padding(vertical=10.dp),maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=13.sp)
                             if(pending.due>System.currentTimeMillis()) IconButton(onClick={
                                 screenScope.launch(Dispatchers.IO){cache.removePending(pending)}
-                            }) {Icon(Icons.Default.Close,"Отменить отправку")}
+                            }) {GlassIcon(Icons.TwoTone.Close,"Отменить отправку")}
                             if(pending.failed) {
                                 TextButton(onClick={screenScope.launch(Dispatchers.IO) {
                                     cache.updateQueue { all -> all.map { if(it.id==pending.id) it.copy(failed=false) else it } }
@@ -2602,7 +2604,7 @@ private fun ConversationScreen(
                                 }}) {Text("Повторить")}
                                 IconButton(onClick={screenScope.launch(Dispatchers.IO) {
                                     cache.removePending(pending);scheduleDelivery(context)
-                                }}) {Icon(Icons.Default.Close,"Удалить из очереди")}
+                                }}) {GlassIcon(Icons.TwoTone.Close,"Удалить из очереди")}
                             }
                         }
                     }
@@ -2619,7 +2621,7 @@ private fun ConversationScreen(
                             Text("Ответ на сообщение",color=MaterialTheme.colorScheme.primary,fontSize=13.sp)
                             Text(parent.summary(),maxLines=1,overflow=TextOverflow.Ellipsis,color=MaterialTheme.colorScheme.onSurface)
                         }
-                        IconButton(onClick={reply=null}) { Icon(Icons.Default.Close,"Отменить ответ",tint=MaterialTheme.colorScheme.onSurface) }
+                        IconButton(onClick={reply=null}) { GlassIcon(Icons.TwoTone.Close,"Отменить ответ",tint=MaterialTheme.colorScheme.onSurface) }
                     }
                 }
                 if(sessionToken!=null && chat.channelId!=null) {
@@ -2678,7 +2680,7 @@ private fun ConversationScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(onClick = { showEmojiPicker = !showEmojiPicker }, modifier = Modifier.size(40.dp)) {
-                            Icon(Icons.Default.InsertEmoticon, "Эмодзи", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                            GlassIcon(Icons.TwoTone.InsertEmoticon, "Эмодзи", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
                         }
                         if (isRecording) {
                             Text((if(locked) "Закреплено" else "↑ Замок")+" · ${recordingSeconds} с", Modifier.weight(1f).padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
@@ -2699,8 +2701,8 @@ private fun ConversationScreen(
                             enabled = !isUploadingVoice,
                             modifier = Modifier.size(40.dp)
                         ) {
-                            Icon(
-                                if (isRecording) Icons.Default.Close else Icons.Default.AttachFile,
+                            GlassIcon(
+                                if (isRecording) Icons.TwoTone.Close else Icons.TwoTone.AttachFile,
                                 if (isRecording) "Отменить запись" else "Прикрепить файл",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(22.dp)
@@ -2765,11 +2767,11 @@ private fun ConversationScreen(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (isRecording) {
-                            Icon(if(locked) Icons.AutoMirrored.Filled.Send else Icons.Default.StopCircle, "Остановить и отправить запись", tint = MaterialTheme.colorScheme.onPrimary)
+                            GlassIcon(if(locked) Icons.AutoMirrored.TwoTone.Send else Icons.TwoTone.StopCircle, "Остановить и отправить запись", tint = MaterialTheme.colorScheme.onPrimary)
                         } else if (draft.isBlank()) {
-                            Icon(if(movie) Icons.Default.Videocam else Icons.Default.Mic, if(movie) "Удерживайте для видео" else "Удерживайте для голоса", tint = MaterialTheme.colorScheme.onPrimary)
+                            GlassIcon(if(movie) Icons.TwoTone.Videocam else Icons.TwoTone.Mic, if(movie) "Удерживайте для видео" else "Удерживайте для голоса", tint = MaterialTheme.colorScheme.onPrimary)
                         } else {
-                            Icon(Icons.AutoMirrored.Filled.Send, "Отправить", tint = MaterialTheme.colorScheme.onPrimary)
+                            GlassIcon(Icons.AutoMirrored.TwoTone.Send, "Отправить", tint = MaterialTheme.colorScheme.onPrimary)
                         }
                     }
                 }
@@ -3049,13 +3051,13 @@ internal fun AttachmentMessageBubble(attachment: MessageAttachment, serverUrl: S
             color = MaterialTheme.colorScheme.surfaceVariant
         ) {
             Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                Icon(Icons.Default.InsertDriveFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                GlassIcon(Icons.TwoTone.InsertDriveFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f)) {
                     Text(attachment.name, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(formatAttachmentSize(attachment.size), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (isOpening) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                else Icon(Icons.Default.Download, contentDescription = "Скачать и открыть", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                else GlassIcon(Icons.TwoTone.Download, contentDescription = "Скачать и открыть", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (error.isNotBlank()) Text(error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
@@ -3209,7 +3211,7 @@ private fun ServerContacts(modifier:Modifier,bottom:Dp,server:String,token:Strin
                             Text("@"+user.username,fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if(opening==user.id) CircularProgressIndicator(Modifier.size(20.dp))
-                        else Icon(Icons.Default.ChatBubbleOutline,"Написать",tint=MaterialTheme.colorScheme.primary)
+                        else GlassIcon(Icons.TwoTone.Forum,"Написать",tint=MaterialTheme.colorScheme.primary)
                     }
                     HorizontalDivider(color=MaterialTheme.colorScheme.onSurface.copy(alpha=.08f))
                 }
@@ -3223,7 +3225,7 @@ private fun ContactSearch(search:String,onSearch:(String)->Unit,hint:String) {
     Surface(Modifier.fillMaxWidth(), shape=CircleShape, border=glassEdge(),
         color=MaterialTheme.colorScheme.surface.copy(alpha=.76f)) {
         Row(Modifier.fillMaxWidth().padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically) {
-            Icon(Icons.Default.Search,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
+            GlassIcon(Icons.TwoTone.Search,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
             BasicTextField(
                 value=search,onValueChange=onSearch,singleLine=true,
                 modifier=Modifier.weight(1f).padding(horizontal=10.dp,vertical=14.dp),
@@ -3237,7 +3239,7 @@ private fun ContactSearch(search:String,onSearch:(String)->Unit,hint:String) {
                 }
             )
             if(search.isNotEmpty()) IconButton(onClick={onSearch("")}) {
-                Icon(Icons.Default.Close,"Очистить поиск",tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                GlassIcon(Icons.TwoTone.Close,"Очистить поиск",tint=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -3369,7 +3371,7 @@ private fun ProfileScreen(
                 Box(Modifier.border(2.dp, Color.White.copy(alpha=.65f), CircleShape).padding(4.dp)) {
                     ProfileAvatar(connectedUser.displayName.take(2).uppercase(), avatar, 128)
                 }
-                Icon(Icons.Default.PhotoCamera,"Изменить фото",Modifier.align(Alignment.BottomEnd).background(MaterialTheme.colorScheme.primary,CircleShape).padding(10.dp), tint=MaterialTheme.colorScheme.onPrimary)
+                GlassIcon(Icons.TwoTone.PhotoCamera,"Изменить фото",Modifier.align(Alignment.BottomEnd).background(MaterialTheme.colorScheme.primary,CircleShape).padding(10.dp), tint=MaterialTheme.colorScheme.onPrimary)
             }
             Spacer(Modifier.height(14.dp))
             Text(connectedUser.displayName, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
@@ -3378,17 +3380,17 @@ private fun ProfileScreen(
             if (!edit) Surface(Modifier.fillMaxWidth(), shape=RoundedCornerShape(24.dp),border=glassEdge(),color=MaterialTheme.colorScheme.surface, contentColor=MaterialTheme.colorScheme.onSurface) {
                 Column {
                     listOf(
-                        Triple("Изменить профиль", Icons.Default.PersonOutline, "edit"),
-                        Triple("Уведомления", Icons.Default.Notifications, "notifications"),
-                        Triple("Оформление", Icons.Default.Palette, "appearance"),
-                        Triple("Обновления", Icons.Default.SystemUpdate, "updates"),
-                        Triple("Подключение", Icons.Default.Wifi, "connection")
+                        Triple("Изменить профиль", Icons.TwoTone.Person, "edit"),
+                        Triple("Уведомления", Icons.TwoTone.Notifications, "notifications"),
+                        Triple("Оформление", Icons.TwoTone.Palette, "appearance"),
+                        Triple("Обновления", Icons.TwoTone.SystemUpdate, "updates"),
+                        Triple("Подключение", Icons.TwoTone.Wifi, "connection")
                     ).forEachIndexed { index, (title,icon,key) ->
                         if(index>0) HorizontalDivider(Modifier.padding(horizontal=16.dp),color=MaterialTheme.colorScheme.onSurface.copy(alpha=.12f))
                         Row(Modifier.fillMaxWidth().clickable { if(key=="edit") edit=!edit else openSettings(key) }.padding(horizontal=16.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically) {
-                            Icon(icon,null,tint=MaterialTheme.colorScheme.primary)
+                            GlassIcon(icon,null,tint=MaterialTheme.colorScheme.primary)
                             Text(title,Modifier.weight(1f).padding(start=14.dp),fontSize=16.sp)
-                            Icon(Icons.Default.ChevronRight,null)
+                            GlassIcon(Icons.TwoTone.ChevronRight,null)
                         }
                     }
                 }
@@ -3399,7 +3401,7 @@ private fun ProfileScreen(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Text("Личные данные", Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
-                        IconButton(onClick={edit=false}) { Icon(Icons.Default.Close,"Закрыть") }
+                        IconButton(onClick={edit=false}) { GlassIcon(Icons.TwoTone.Close,"Закрыть") }
                     }
                     OutlinedTextField(
                         value = firstName,
@@ -3624,7 +3626,7 @@ private fun RoundPlayer(file: File, diameter: Dp, close: () -> Unit) {
         AndroidView(factory={ texture },modifier=Modifier.fillMaxSize())
         if(failed) Text("Видео недоступно\nили дольше 60 с",color=Color.White)
         else if(!ready) CircularProgressIndicator(color=Color.White)
-        else if(!playing) Icon(Icons.Default.PlayArrow,"Воспроизвести",Modifier.size(52.dp).background(Color.Black.copy(alpha=.45f),CircleShape).padding(10.dp),tint=Color.White)
+        else if(!playing) GlassIcon(Icons.TwoTone.PlayArrow,"Воспроизвести",Modifier.size(52.dp).background(Color.Black.copy(alpha=.45f),CircleShape).padding(10.dp),tint=Color.White)
     }
 }
 
@@ -3742,7 +3744,7 @@ private fun RoundAttachment(attachment: MessageAttachment, server: String, token
     Box(Modifier.size(124.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
         .clickable(onClickLabel="Открыть видеосообщение") { open=true },contentAlignment=Alignment.Center) {
         frame?.let { Image(it,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop) }
-        Icon(Icons.Default.PlayArrow,"Смотреть видео",Modifier.size(38.dp)
+        GlassIcon(Icons.TwoTone.PlayArrow,"Смотреть видео",Modifier.size(38.dp)
             .background(Color.Black.copy(alpha=.42f),CircleShape).padding(7.dp),tint=Color.White)
     }
     if(!open) return
@@ -3776,7 +3778,7 @@ private fun RoundAttachment(attachment: MessageAttachment, server: String, token
                     else CircularProgressIndicator(color=Color.White)
                 }
                 IconButton(onClick={ open=false },modifier=Modifier.padding(top=16.dp).background(Color.Black.copy(alpha=.45f),CircleShape)) {
-                    Icon(Icons.Default.Close,"Закрыть видео",tint=Color.White)
+                    GlassIcon(Icons.TwoTone.Close,"Закрыть видео",tint=Color.White)
                 }
             }
         }

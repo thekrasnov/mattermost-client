@@ -1,4 +1,6 @@
 package ru.example.teamchat
+import androidx.compose.material.icons.twotone.*
+import androidx.compose.material.icons.automirrored.twotone.*
 
 import android.media.MediaCodec
 import android.media.MediaExtractor
@@ -182,7 +184,7 @@ internal fun AudioMessageBubble(fileId:String,serverUrl:String,token:String,time
             else selectVoice(if(activeId==fileId) "" else fileId)
         },modifier=Modifier.size(48.dp)) {
             if(wanted && !ready) CircularProgressIndicator(Modifier.size(20.dp))
-            else Icon(if(failed) Icons.Default.Refresh else if(playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+            else GlassIcon(if(failed) Icons.TwoTone.Refresh else if(playing) Icons.TwoTone.Pause else Icons.TwoTone.PlayArrow,
                 if(failed) "Повторить" else if(playing) "Пауза" else "Воспроизвести",tint=MaterialTheme.colorScheme.primary)
         }
         val color=MaterialTheme.colorScheme.primary
@@ -211,7 +213,7 @@ internal fun AudioMessageBubble(fileId:String,serverUrl:String,token:String,time
             Surface(shape=androidx.compose.foundation.shape.RoundedCornerShape(13.dp),
                 color=color.copy(alpha=.14f),contentColor=color) {
                 Box(Modifier.size(44.dp,38.dp),contentAlignment=Alignment.Center) {
-                    if(expanded) Icon(Icons.Default.KeyboardArrowUp,"Свернуть текст",Modifier.size(28.dp))
+                    if(expanded) GlassIcon(Icons.TwoTone.KeyboardArrowUp,"Свернуть текст",Modifier.size(28.dp))
                     else Text("→А",fontSize=17.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold)
                 }
             }
@@ -240,6 +242,6 @@ internal fun AudioMessageBubble(fileId:String,serverUrl:String,token:String,time
 
 @Composable
 internal fun ReceiptIcon(read:Boolean, tint:androidx.compose.ui.graphics.Color) {
-    Icon(if(read) Icons.Default.DoneAll else Icons.Default.Done,
+    GlassIcon(if(read) Icons.TwoTone.DoneAll else Icons.TwoTone.Done,
         if(read) "Прочитано" else "Отправлено",Modifier.size(18.dp),tint=tint)
 }

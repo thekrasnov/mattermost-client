@@ -1,4 +1,6 @@
 package ru.example.teamchat
+import androidx.compose.material.icons.twotone.*
+import androidx.compose.material.icons.automirrored.twotone.*
 
 import android.content.Context
 import androidx.camera.core.CameraSelector
@@ -185,14 +187,14 @@ internal fun CaptureOverlay(camera:RoundCapture?,locked:Boolean) {
                 AndroidView(factory={camera.view},modifier=Modifier.fillMaxSize())
                 IconButton(onClick={ camera.flip() },modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=12.dp)
                     .background(Color.Black.copy(alpha=.46f),CircleShape)) {
-                    Icon(Icons.Default.Cameraswitch,"Сменить камеру",tint=Color.White)
+                    GlassIcon(Icons.TwoTone.Cameraswitch,"Сменить камеру",tint=Color.White)
                 }
             }
         }
         Surface(modifier=Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end=13.dp,bottom=82.dp),
             color=MaterialTheme.colorScheme.surface,shape=CircleShape,shadowElevation=3.dp) {
             Column(Modifier.padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                Icon(Icons.Default.Lock,if(locked) "Запись закреплена" else "Сдвиньте вверх",tint=MaterialTheme.colorScheme.primary)
+                GlassIcon(Icons.TwoTone.Lock,if(locked) "Запись закреплена" else "Сдвиньте вверх",tint=MaterialTheme.colorScheme.primary)
                 if(!locked) Text("↑")
             }
         }

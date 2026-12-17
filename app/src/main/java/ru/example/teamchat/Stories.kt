@@ -1,4 +1,6 @@
 package ru.example.teamchat
+import androidx.compose.material.icons.twotone.*
+import androidx.compose.material.icons.automirrored.twotone.*
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -181,7 +183,7 @@ internal fun Stories(server:String,token:String,me:MattermostUser,avatar:ImageBi
             .clickable(enabled=!busy) { if(error!=null) refresh++ else showJoin=true },
             shape=CircleShape,color=MaterialTheme.colorScheme.surface.copy(alpha=.72f)) {
             Row(Modifier.padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
-                Icon(Icons.Default.AddCircle,"Истории",tint=MaterialTheme.colorScheme.primary)
+                GlassIcon(Icons.TwoTone.AddCircle,"Истории",tint=MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(10.dp))
                 Text(error ?: if(busy) "Подключаем…" else "Истории команды",Modifier.weight(1f))
                 Text(if(error==null) "Вступить" else "↻",color=MaterialTheme.colorScheme.primary)
@@ -293,7 +295,7 @@ private fun StoryBadge(label:String,avatar:ImageBitmap?,name:String,fresh:Boolea
                 ((center.y-root.top)/root.height).coerceIn(0f,1f))
         }.border(1.5.dp,if(fresh) ring else SolidColor(tint),CircleShape),contentAlignment=Alignment.Center) {
             ProfileAvatar(name.take(2).uppercase(),avatar,36)
-            if(add) Icon(Icons.Default.Add,"Добавить историю",Modifier.align(Alignment.BottomEnd).size(17.dp)
+            if(add) GlassIcon(Icons.TwoTone.Add,"Добавить историю",Modifier.align(Alignment.BottomEnd).size(17.dp)
                 .background(MaterialTheme.colorScheme.primary,CircleShape).border(1.5.dp,MaterialTheme.colorScheme.surface,CircleShape).padding(2.dp),tint=MaterialTheme.colorScheme.onPrimary)
         }
         Text(label,Modifier.padding(top=2.dp),fontSize=11.sp,lineHeight=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -429,9 +431,9 @@ private fun StoryViewer(story:Story,group:List<Story>,server:String,token:String
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Text(story.name,Modifier.weight(1f),fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis,color=Color.White)
                 Text(java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(story.time)),color=Color.LightGray,fontSize=13.sp)
-                IconButton(onClick={paused=!paused}) { Icon(if(paused) Icons.Default.PlayArrow else Icons.Default.Pause,"Пауза или продолжение",tint=Color.White) }
-                IconButton(onClick={menu=if(own) "delete" else "hide"}) { Icon(if(own) Icons.Default.Delete else Icons.Default.VisibilityOff,if(own) "Удалить" else "Скрыть автора",tint=Color.White) }
-                IconButton(enabled=!busy,onClick={move(0)}) { Icon(Icons.Default.Close,"Закрыть",tint=Color.White) }
+                IconButton(onClick={paused=!paused}) { GlassIcon(if(paused) Icons.TwoTone.PlayArrow else Icons.TwoTone.Pause,"Пауза или продолжение",tint=Color.White) }
+                IconButton(onClick={menu=if(own) "delete" else "hide"}) { GlassIcon(if(own) Icons.TwoTone.Delete else Icons.TwoTone.VisibilityOff,if(own) "Удалить" else "Скрыть автора",tint=Color.White) }
+                IconButton(enabled=!busy,onClick={move(0)}) { GlassIcon(Icons.TwoTone.Close,"Закрыть",tint=Color.White) }
             }
             Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.Black),contentAlignment=Alignment.Center) {
                 image?.let {Image(it,story.caption,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)}

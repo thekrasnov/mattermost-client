@@ -1,4 +1,6 @@
 package ru.example.teamchat
+import androidx.compose.material.icons.twotone.*
+import androidx.compose.material.icons.automirrored.twotone.*
 
 import android.net.Uri
 import android.widget.Toast
@@ -89,7 +91,7 @@ private fun People(server:String,token:String,channel:String?,term:String,select
 @Composable
 internal fun RoomButton(server:String,token:String,me:String,open:(ChatItem)->Unit) {
     var visible by remember { mutableStateOf(false) }
-    IconButton(onClick={visible=true}) { Icon(Icons.Default.Add,"Создать группу или канал") }
+    IconButton(onClick={visible=true}) { GlassIcon(Icons.TwoTone.Add,"Создать группу или канал") }
     if(!visible) return
     val scope=rememberCoroutineScope()
     val ctx=LocalContext.current
@@ -254,7 +256,7 @@ internal fun MediaDialog(server:String,token:String,a:MessageAttachment,close:()
                     onDispose { anim?.stop() }
                 }
             }
-            FilledTonalIconButton(onClick=close,modifier=Modifier.align(Alignment.TopEnd).padding(12.dp)) { Icon(Icons.Default.Close,"Закрыть") }
+            FilledTonalIconButton(onClick=close,modifier=Modifier.align(Alignment.TopEnd).padding(12.dp)) { GlassIcon(Icons.TwoTone.Close,"Закрыть") }
         }
     }
 }

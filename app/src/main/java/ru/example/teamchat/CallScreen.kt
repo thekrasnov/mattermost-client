@@ -1,4 +1,6 @@
 package ru.example.teamchat
+import androidx.compose.material.icons.twotone.*
+import androidx.compose.material.icons.automirrored.twotone.*
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -31,7 +33,7 @@ internal fun CallButton(chat:ChatItem,server:String,token:String,me:String) {
         if(it) VoiceCalls.start(ctx,Line(chat,server,token,me))
         else VoiceCalls.problem="Для разговора нужен доступ к микрофону"
     }
-    IconButton(onClick={show=true}) { Icon(Icons.Default.Call,"Аудиозвонок") }
+    IconButton(onClick={show=true}) { GlassIcon(Icons.TwoTone.Call,"Аудиозвонок") }
     if(show) {
         val records by produceState<List<CallRecord>>(emptyList(),chat.id) {
             value=withContext(Dispatchers.IO) { ChatCache(ctx,token,server).calls().filter { it.channel==chat.id } }
@@ -106,10 +108,10 @@ internal fun CallScreen(token:String?,server:String) {
                     if(!voice.ringing) {
                         Row(horizontalArrangement=Arrangement.spacedBy(16.dp)) {
                             FilledTonalIconToggleButton(checked=voice.muted,onCheckedChange={voice.mute()}) {
-                                Icon(if(voice.muted) Icons.Default.MicOff else Icons.Default.Mic,"Микрофон")
+                                GlassIcon(if(voice.muted) Icons.TwoTone.MicOff else Icons.TwoTone.Mic,"Микрофон")
                             }
                             FilledTonalIconToggleButton(checked=voice.speaker,onCheckedChange={voice.route()}) {
-                                Icon(if(voice.speaker) Icons.Default.VolumeUp else Icons.Default.Hearing,"Громкая связь")
+                                GlassIcon(if(voice.speaker) Icons.TwoTone.VolumeUp else Icons.TwoTone.Hearing,"Громкая связь")
                             }
                         }
                         voice.devices().forEach { device ->
