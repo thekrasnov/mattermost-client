@@ -29,7 +29,7 @@ import kotlin.math.*
 private val waveCache=android.util.LruCache<String,FloatArray>(96)
 private val decodeSlots=Semaphore(2)
 
-private suspend internal suspend fun peaks(file:File,pcm:((java.nio.ShortBuffer,Int,Int)->Unit)?=null):FloatArray {
+internal suspend fun peaks(file:File,pcm:((java.nio.ShortBuffer,Int,Int)->Unit)?=null):FloatArray {
     val result=FloatArray(36)
     val source=MediaExtractor()
     var codec:MediaCodec?=null
