@@ -468,10 +468,12 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
     val notificationPrefs = remember { context.getSharedPreferences("teamchat_notifications", 0) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val appearancePrefs = remember { context.getSharedPreferences("teamchat_appearance", 0) }
-    val defaultTabs = listOf("Чаты","Контакты","Работа","Профиль")
+    val defaultTabs = listOf("Чаты","Звонки","Контакты","Работа","Профиль")
     var tabs by remember {
         val saved = appearancePrefs.getString("tabs", null)?.split("|")
-        mutableStateOf(saved?.let { if("Работа" in it) it else it+"Работа" }?.takeIf { it.size == 4 && it.containsAll(defaultTabs) } ?: defaultTabs)
+        val order=saved.orEmpty().filter{it in defaultTabs}.distinct().toMutableList()
+        if("Чаты" in order && "Звонки" !in order) order.add(order.indexOf("Чаты")+1,"Звонки")
+        mutableStateOf((order+defaultTabs).distinct())
     }
     var themeMode by remember {
         mutableStateOf(
@@ -1294,7 +1296,7 @@ private fun MainSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 24.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
@@ -1315,6 +1317,7 @@ private fun MainSection(
                         val items = listOf(
                             Triple("Чаты", Icons.TwoTone.Forum, ""),
                             Triple("Контакты", Icons.TwoTone.Contacts, ""),
+                            Triple("Звонки", Icons.TwoTone.Call, ""),
                             Triple("Работа", androidx.compose.material.icons.Icons.TwoTone.Work, ""),
                             Triple("Профиль", Icons.TwoTone.Person, "")
                         )
@@ -1338,7 +1341,7 @@ private fun MainSection(
                                         tint=if(selected) navSelectedColor else navTextColor,modifier=Modifier.size(23.dp))
                                 }
                                 Spacer(Modifier.height(2.dp))
-                                Text(label, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                Text(label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     color = if (selected) navSelectedColor else navTextColor,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
                             }
@@ -1363,6 +1366,7 @@ private fun MainSection(
             when (targetSection) {
                 "Чаты" -> ChatList(server,auth,me,openHit,stories,Modifier, padding, chats, extras, pinnedChatIds, onChat, onTogglePinnedChat)
                 "Контакты" -> contacts(Modifier.padding(top=padding.calculateTopPadding()), padding.calculateBottomPadding())
+                "Звонки" -> CallHistory(server,auth,me,chats,padding,onChat)
                 "Работа" -> WorkList(Modifier.padding(padding),userKey,chats,onChat)
                 "Профиль" -> profileContent(Modifier.padding(padding))
                 else -> settingsContent(Modifier.padding(padding))

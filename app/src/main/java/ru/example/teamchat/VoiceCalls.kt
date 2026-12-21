@@ -14,7 +14,7 @@ import org.webrtc.PeerConnection
 private const val ONGOING=90222
 private const val RING=90223
 private const val ROUTE="calls-audio"
-internal data class CallRecord(val channel:String,val date:Long,val result:String,val seconds:Long)
+internal data class CallRecord(val channel:String,val date:Long,val result:String,val seconds:Long,val incoming:Boolean?=null)
 internal data class Line(val chat:ChatItem,val server:String,val token:String,val me:String,
     val incomingId:String="",val created:Long=System.currentTimeMillis(),val key:String=java.util.UUID.randomUUID().toString())
 
@@ -111,6 +111,7 @@ class VoiceService:Service() {
 }
 
 internal object VoiceCalls {
+    val historyRevision=kotlinx.coroutines.flow.MutableStateFlow(0L)
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     private var engine:CallTransport?=null
     private lateinit var ctx:Context
@@ -282,7 +283,8 @@ internal object VoiceCalls {
         problem=reason
         scope.launch(Dispatchers.IO) {
             val cache=ChatCache(ctx,call.token,call.server)
-            cache.recordCall(CallRecord(call.chat.id,call.created,result,duration))
+            cache.recordCall(CallRecord(call.chat.id,call.created,result,duration,call.incomingId.isNotBlank()))
+            historyRevision.value=SystemClock.elapsedRealtimeNanos()
             if(reject) runCatching { MattermostApi(call.server).decline(call.chat.id,call.token) }
         }
     }
