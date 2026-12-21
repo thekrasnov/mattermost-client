@@ -3,6 +3,8 @@ import androidx.compose.material.icons.twotone.*
 import androidx.compose.material.icons.automirrored.twotone.*
 
 import android.Manifest
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -63,7 +65,7 @@ internal fun CallButton(chat:ChatItem,server:String,token:String,me:String) {
 private fun clock(s:Long)="%02d:%02d".format(s/60,s%60)
 
 @Composable
-internal fun CallScreen(token:String?,server:String) {
+internal fun CallScreen(token:String?,server:String,standalone:Boolean=false,autoAnswer:Boolean=false,consumed:()->Unit={}) {
     val ctx=LocalContext.current
     val voice=VoiceCalls
     val call=voice.line
@@ -79,7 +81,13 @@ internal fun CallScreen(token:String?,server:String) {
     key(call.key) {
         val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
             if(voice.line===call && voice.ringing) {
-                if(ok) voice.start(ctx,call) else voice.end("Разрешите доступ к микрофону")
+                if(ok) voice.start(ctx,call) else android.widget.Toast.makeText(ctx,"Разрешите доступ к микрофону",0).show()
+            }
+        }
+        LaunchedEffect(autoAnswer) {
+            if(autoAnswer && voice.ringing && voice.line===call) {
+                consumed()
+                permission.launch(Manifest.permission.RECORD_AUDIO)
             }
         }
         var elapsed by remember { mutableLongStateOf(0) }
@@ -87,9 +95,9 @@ internal fun CallScreen(token:String?,server:String) {
         LaunchedEffect(start) {
             if(start!=0L) while(isActive) { elapsed=(SystemClock.elapsedRealtime()-start)/1000; delay(500) }
         }
-        Dialog(onDismissRequest={},properties=DialogProperties(dismissOnBackPress=false,dismissOnClickOutside=false)) {
+        val controls:@Composable ()->Unit = {
             Surface(shape=panelShape,border=glassEdge(),color=panelTint()) {
-                Column(Modifier.fillMaxWidth().padding(22.dp),horizontalAlignment=Alignment.CenterHorizontally,
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp),horizontalAlignment=Alignment.CenterHorizontally,
                     verticalArrangement=Arrangement.spacedBy(18.dp)) {
                     val portrait by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null,call.key) {
                         val id=call.chat.peerId ?: return@produceState
@@ -129,5 +137,7 @@ internal fun CallScreen(token:String?,server:String) {
                 }
             }
         }
+        if(standalone) controls()
+        else Dialog(onDismissRequest={},properties=DialogProperties(dismissOnBackPress=false,dismissOnClickOutside=false)) { controls() }
     }
 }

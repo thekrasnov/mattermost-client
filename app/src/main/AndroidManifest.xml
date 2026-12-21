@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -23,6 +24,9 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".IncomingCallActivity" android:exported="false"
+            android:excludeFromRecents="true" android:taskAffinity="${applicationId}.incoming"
+            android:showWhenLocked="true" android:turnScreenOn="true" />
         <service android:name=".VoiceService" android:foregroundServiceType="microphone" android:exported="false" android:stopWithTask="true" />
         <receiver android:name=".EndCallReceiver" android:exported="false" />
         <service android:name=".BolivarPushService" android:exported="false">

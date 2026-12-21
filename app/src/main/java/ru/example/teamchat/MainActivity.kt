@@ -715,7 +715,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                         }
                         if(event.type in listOf("call_end","user_joined","user_left")) {
                             if(VoiceCalls.ringing && VoiceCalls.line?.chat?.id==id &&
-                                (event.type=="call_end" || event.type=="user_left" || event.user==userId)) VoiceCalls.end()
+                                (event.type=="call_end" || event.type=="user_left" || event.user==userId)) VoiceCalls.end(elsewhere=event.user==userId && event.type=="user_joined")
                             return@collect
                         }
                         if(event.type=="status_change") {
@@ -1457,6 +1457,7 @@ private fun SettingsScreen(
                     fontWeight = FontWeight.Medium,
                     color = if (notificationsEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                 )
+                IncomingSettings()
                 Text(if(pushConfigured(context)) "Firebase настроен. Фоновая проверка включена." else "Push пока не подключён. В приложении сообщения приходят сразу, в фоне Android периодически проверяет новые сообщения.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (Build.VERSION.SDK_INT >= 33) {

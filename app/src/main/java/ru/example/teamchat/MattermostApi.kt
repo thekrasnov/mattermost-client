@@ -648,6 +648,15 @@ internal class MattermostApi(baseUrl: String) {
     fun decline(channel:String,token:String) {
         request("POST","$callsPath/calls/$channel/decline",token,JSONObject())
     }
+    fun ringState(chat:ChatItem,me:String,token:String,id:String):String {
+        val data=JSONObject(request("GET","$callsPath/${chat.id}",token).body)
+        val call=data.optJSONObject("call") ?: return "ended"
+        if(call.optString("id")!=id) return "ended"
+        val sessions=call.optJSONArray("sessions") ?: return "ring"
+        if(call.optJSONObject("dismissed_notification")?.optBoolean(me)==true ||
+            (0 until sessions.length()).any { sessions.optJSONObject(it)?.optString("user_id")==me }) return "handled"
+        return "ring"
+    }
     fun activeIncoming(chat:ChatItem,me:String,token:String):String? {
         val peer=chat.peerId ?: return null
         val data=JSONObject(request("GET","$callsPath/${chat.id}",token).body)

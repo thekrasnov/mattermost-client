@@ -18,28 +18,71 @@ internal data class CallRecord(val channel:String,val date:Long,val result:Strin
 internal data class Line(val chat:ChatItem,val server:String,val token:String,val me:String,
     val incomingId:String="",val created:Long=System.currentTimeMillis(),val key:String=java.util.UUID.randomUUID().toString())
 
+internal const val RING_CHANNEL="calls-incoming-v2"
+
+internal fun ringChannel(ctx:Context):NotificationChannel {
+    val manager=ctx.getSystemService(NotificationManager::class.java)
+    // Keep existing choices (including a muted ringtone) when upgrading.
+    manager.getNotificationChannel("calls-ring")?.let { return it }
+    manager.getNotificationChannel(RING_CHANNEL)?.let { return it }
+    val channel=NotificationChannel(RING_CHANNEL,"Входящие звонки",NotificationManager.IMPORTANCE_HIGH)
+    channel.enableVibration(true)
+    channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
+    manager.createNotificationChannel(channel)
+    return channel
+}
+
 private fun callNotice(ctx:Context,line:Line,incoming:Boolean):Notification {
     val manager=ctx.getSystemService(NotificationManager::class.java)
-    val id=if(incoming) "calls-ring" else ROUTE
-    val channel=NotificationChannel(id,if(incoming) "Входящие звонки" else "Разговор",
-        if(incoming) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_LOW)
-    if(incoming) {
-        channel.enableVibration(true)
-        channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
-            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
-    } else channel.setSound(null,null)
-    manager.createNotificationChannel(channel)
+    val id=if(incoming) ringChannel(ctx).id else ROUTE
+    if(!incoming) manager.createNotificationChannel(NotificationChannel(id,"Разговор",
+        NotificationManager.IMPORTANCE_LOW).apply {setSound(null,null)})
     val flags=PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-    val open=PendingIntent.getActivity(ctx,90224,Intent(ctx,MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        .putExtra("open_channel_id",line.chat.id),flags)
+    fun screen(answer:Boolean)=PendingIntent.getActivity(ctx,if(answer) 90227 else 90226,
+        Intent(ctx,IncomingCallActivity::class.java).setAction(line.key)
+            .putExtra("answer",answer)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),flags)
+    val open=if(incoming) screen(false) else PendingIntent.getActivity(ctx,90224,
+        Intent(ctx,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra("open_channel_id",line.chat.id),flags)
     val end=PendingIntent.getBroadcast(ctx,90225,Intent(ctx,EndCallReceiver::class.java).setAction(line.key),flags)
-    return Notification.Builder(ctx,id).setSmallIcon(android.R.drawable.sym_action_call)
+    val builder=Notification.Builder(ctx,id).setSmallIcon(android.R.drawable.sym_action_call)
         .setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_PRIVATE)
-        .setContentTitle(line.chat.name).setContentText(if(incoming) "Входящий вызов · нажмите, чтобы ответить" else "Аудиозвонок")
+        .setContentTitle(line.chat.name).setContentText(if(incoming) "Входящий аудиозвонок" else "Аудиозвонок")
         .setContentIntent(open).setOngoing(true)
-        .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?,if(incoming) "Отклонить" else "Завершить",end).build())
-        .apply { if(incoming) setTimeoutAfter(30000) }.build()
+    fun action(title:String,intent:PendingIntent) {
+        builder.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?,title,intent).build())
+    }
+    if(incoming) {
+        val accept=screen(true)
+        builder.setTimeoutAfter(30000L)
+        if(Build.VERSION.SDK_INT<34 || manager.canUseFullScreenIntent()) builder.setFullScreenIntent(open,true)
+        if(Build.VERSION.SDK_INT>=31) {
+            val person=Person.Builder().setName(line.chat.name.ifBlank{"Сотрудник"}).setImportant(true).build()
+            builder.setStyle(Notification.CallStyle.forIncomingCall(person,end,accept))
+        } else {
+            action("Отклонить",end)
+            action("Ответить",accept)
+        }
+    } else action("Завершить",end)
+    return builder.build().apply { if(incoming) this.flags=this.flags or Notification.FLAG_INSISTENT }
+}
+
+private fun missedNotice(ctx:Context,call:Line) {
+    val manager=ctx.getSystemService(NotificationManager::class.java)
+    val id="calls-missed"
+    manager.createNotificationChannel(NotificationChannel(id,"Пропущенные звонки",NotificationManager.IMPORTANCE_DEFAULT))
+    val open=PendingIntent.getActivity(ctx,90228,Intent(ctx,MainActivity::class.java)
+        .setAction("missed."+call.chat.id)
+        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        .putExtra("open_channel_id",call.chat.id),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    manager.notify(call.chat.id,90228,Notification.Builder(ctx,id)
+        .setSmallIcon(android.R.drawable.sym_action_call)
+        .setCategory(if(Build.VERSION.SDK_INT>=31) Notification.CATEGORY_MISSED_CALL else Notification.CATEGORY_EVENT)
+        .setVisibility(Notification.VISIBILITY_PRIVATE).setWhen(call.created)
+        .setContentTitle("Пропущенный звонок").setContentText(call.chat.name)
+        .setAutoCancel(true).setContentIntent(open).build())
 }
 
 class EndCallReceiver:BroadcastReceiver() {
@@ -76,6 +119,7 @@ internal object VoiceCalls {
     private var focus:AudioFocusRequest?=null
     private var job:Job?=null
     private var timeout:Job?=null
+    private var watch:Job?=null
     private var answered=false
     private var connected=false
     private val seen=linkedSetOf<String>()
@@ -94,9 +138,23 @@ internal object VoiceCalls {
             ctx=context.applicationContext
             val store=MattermostSessionStore(ctx)
             if(store.readToken()!=call.token || store.serverUrl!=call.server) return@launch
+            problem=""
             ringing=true
             line=call
             runCatching { ctx.getSystemService(NotificationManager::class.java).notify(RING,callNotice(ctx,call,true)) }
+            watch=scope.launch {
+                val api=MattermostApi(call.server)
+                while(line===call && ringing) {
+                    delay(4000)
+                    val state=try {
+                        withContext(Dispatchers.IO) { api.ringState(call.chat,call.me,call.token,call.incomingId) }
+                    } catch(e:CancellationException){throw e} catch(_:Exception){continue}
+                    if(line===call && ringing && state!="ring") {
+                        end(elsewhere=state=="handled")
+                        break
+                    }
+                }
+            }
             timeout=scope.launch { delay(30000); if(line===call && ringing) end() }
         }
     }
@@ -106,6 +164,8 @@ internal object VoiceCalls {
         val session=MattermostSessionStore(context)
         if(session.readToken()!=call.token || session.serverUrl!=call.server) return
         ctx=context.applicationContext
+        watch?.cancel()
+        watch=null
         timeout?.cancel()
         ringing=false
         ctx.getSystemService(NotificationManager::class.java).cancel(RING)
@@ -168,12 +228,13 @@ internal object VoiceCalls {
     }
     fun devices():List<AudioDeviceInfo> = if(Build.VERSION.SDK_INT>=31)
         runCatching { audio.availableCommunicationDevices.filter { it.type==AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type==AudioDeviceInfo.TYPE_BLE_HEADSET } }.getOrDefault(emptyList()) else emptyList()
-    fun end(reason:String="",decline:Boolean=false) {
+    fun end(reason:String="",decline:Boolean=false,elsewhere:Boolean=false) {
         val call=line ?: return
-        val missed=ringing && !decline
+        val missed=ringing && !decline && !elsewhere
         val reject=ringing && decline
         val duration=if(since==0L) 0 else (SystemClock.elapsedRealtime()-since)/1000
         val result=when {
+            elsewhere -> "На другом устройстве"
             missed -> "Пропущенный"
             reject -> "Отклонённый"
             since==0L -> "Без соединения"
@@ -184,10 +245,13 @@ internal object VoiceCalls {
         ringing=false
         since=0
         job?.cancel()
+        watch?.cancel()
+        watch=null
         timeout?.cancel()
         runCatching { engine?.close() }
         engine=null
         ctx.getSystemService(NotificationManager::class.java).cancel(RING)
+        if(missed && MattermostSessionStore(ctx).readToken()==call.token) runCatching { missedNotice(ctx,call) }
         if(running) {
             running=false
             runCatching {
