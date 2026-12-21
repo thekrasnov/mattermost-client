@@ -101,7 +101,14 @@ class VoiceService:Service() {
             if(Build.VERSION.SDK_INT>=30) startForeground(ONGOING,notice,ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             else startForeground(ONGOING,notice)
             VoiceCalls.begin(line)
-        }.onFailure { VoiceCalls.end("Не удалось запустить микрофон"); stopSelf() }
+        } .onFailure { failure ->
+            VoiceCalls.end(when {
+                failure is SecurityException -> "Нет доступа к микрофону. Проверьте разрешение и повторите звонок из открытого приложения."
+                failure.message=="focus" -> "Телефон не предоставил доступ к звуку. Завершите другой вызов и повторите."
+                else -> "Не удалось запустить аудиослужбу (A01)"
+            })
+            stopSelf()
+        }
         return START_NOT_STICKY
     }
     override fun onDestroy() {
@@ -191,7 +198,7 @@ internal object VoiceCalls {
         val req=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setOnAudioFocusChangeListener { loss -> if(loss==AudioManager.AUDIOFOCUS_LOSS && line===call) end("Звук занят другим приложением") }.build()
-        check(audio.requestAudioFocus(req)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        check(audio.requestAudioFocus(req)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { "focus" }
         focus=req
         audio.mode=AudioManager.MODE_IN_COMMUNICATION
         timeout=scope.launch { delay(42000); if(line===call && since==0L) end(if(connected) "Нет ответа" else "Не удалось подключиться") }
@@ -209,7 +216,15 @@ internal object VoiceCalls {
                 transport.mute(muted)
                 transport.start(call.server,call.token,servers)
             } catch(e:CancellationException) { throw e }
-            catch(e:Exception) { end(if(e.message=="ended") "Вызов уже завершён" else "Проверьте подключение и доступ к Mattermost Calls") }
+            catch(e:Exception) {
+                if(line===call) end(when {
+                    e.message=="ended" -> "Вызов уже завершён"
+                    e is java.net.UnknownHostException -> "Сервер звонков недоступен. Проверьте сеть (N01)"
+                    e is java.net.SocketTimeoutException -> "Сервер звонков не ответил вовремя (N02)"
+                    e is javax.net.ssl.SSLException -> "Не удалось проверить защищённое соединение с сервером (N03)"
+                    else -> "Не удалось получить параметры Mattermost Calls (C01)"
+                })
+            }
         }
     }
     private fun update() {

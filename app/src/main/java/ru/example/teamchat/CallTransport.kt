@@ -64,7 +64,12 @@ internal class CallTransport(
     private var joined=false
     private var iceEpoch=0
     private fun dispatch(block:()->Unit) {
-        handler.post { if(!closed) runCatching(block).onFailure { stop("Ошибка обработки звонка") } }
+        handler.post { if(!closed) runCatching(block).onFailure { stop(when(it) {
+            is UnsatisfiedLinkError -> "Телефон не смог загрузить модуль аудиосвязи (RTC01)"
+            is SecurityException -> "Проверьте разрешение на использование микрофона (RTC02)"
+            is org.json.JSONException -> "Не удалось прочитать ответ сервера звонков (RTC03)"
+            else -> if(peer==null) "Не удалось создать аудиосоединение (RTC04)" else "Ошибка настройки аудиосоединения (RTC05)"
+        }) } }
     }
     fun start(server:String,token:String,servers:List<PeerConnection.IceServer>) {
         require(server.startsWith("https://"))
@@ -73,7 +78,7 @@ internal class CallTransport(
             override fun onOpen(ws:WebSocket,response:Response) {
                 ws.send(JSONObject().put("seq",1).put("action","authentication_challenge").put("data",JSONObject().put("token",token)).toString())
             }
-            override fun onFailure(ws:WebSocket,t:Throwable,response:Response?)=dispatch { stop("Соединение прервано") }
+            override fun onFailure(ws:WebSocket,t:Throwable,response:Response?)=dispatch { stop(when(t){is java.net.UnknownHostException -> "Сервер недоступен (WS01)"; is javax.net.ssl.SSLException -> "Ошибка защищённого соединения (WS02)";else -> "Соединение со звонком прервано (WS03)"}) }
             override fun onClosing(ws:WebSocket,code:Int,reason:String)=dispatch { stop("Сервер закрыл соединение") }
             override fun onMessage(ws:WebSocket,text:String)=dispatch {
                 val p=JSONObject(text)

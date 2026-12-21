@@ -79,7 +79,9 @@ internal fun CallHistory(server:String,token:String?,me:String?,chats:List<ChatI
                 shape=CircleShape, placeholder={Text("Поиск по имени")},
                 leadingIcon={GlassIcon(Icons.TwoTone.Search,null)},
                 trailingIcon=if(query.isEmpty()) null else {{IconButton(onClick={query=""}){GlassIcon(Icons.TwoTone.Close,"Очистить")}}},
-                colors=OutlinedTextFieldDefaults.colors(unfocusedContainerColor=panelTint(bar=true),
+                colors=OutlinedTextFieldDefaults.colors(unfocusedContainerColor=panelTint(),focusedContainerColor=panelTint(),
+                    focusedTextColor=c.onSurface,unfocusedTextColor=c.onSurface,
+                    focusedPlaceholderColor=c.onSurfaceVariant,unfocusedPlaceholderColor=c.onSurfaceVariant,
                     unfocusedBorderColor=c.outline.copy(alpha=.22f)))
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical=10.dp),
                 horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -113,7 +115,7 @@ internal fun CallHistory(server:String,token:String?,me:String?,chats:List<ChatI
                             val missed=record.result=="Пропущенный"
                             val tint=if(missed)c.error else c.primary
                             val time=Instant.ofEpochMilli(record.date).atZone(zone).format(callTime)
-                            Surface(shape=RoundedCornerShape(22.dp),color=panelTint(),border=glassEdge()) {
+                            Surface(shape=RoundedCornerShape(22.dp),color=panelTint(),contentColor=c.onSurface,border=glassEdge()) {
                                 Row(Modifier.fillMaxWidth().padding(end=4.dp),verticalAlignment=Alignment.CenterVertically) {
                                     Row(Modifier.weight(1f).clickable(enabled=chat!=null,onClickLabel="Открыть чат"){
                                         chat?.let(open)
@@ -133,10 +135,10 @@ internal fun CallHistory(server:String,token:String?,me:String?,chats:List<ChatI
                                                     else -> Icons.TwoTone.Call
                                                 },null,Modifier.size(16.dp),tint=tint)
                                                 Text(record.result+if(record.seconds>0)" · "+callDuration(record.seconds) else "",
-                                                    fontSize=13.sp,lineHeight=16.sp,color=if(missed)c.error else c.onSurfaceVariant)
+                                                    fontSize=13.sp,lineHeight=16.sp,color=if(missed)c.error else c.onSurface)
                                             }
                                         }
-                                        Text(time,fontSize=12.sp,color=c.onSurfaceVariant)
+                                        Text(time,fontSize=13.sp,color=c.onSurface)
                                     }
                                     if(chat!=null && chat.peerId!=null) IconButton(enabled=requested==null && VoiceCalls.line==null,
                                         onClick={requested=chat;permission.launch(Manifest.permission.RECORD_AUDIO)}) {

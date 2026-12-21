@@ -694,14 +694,36 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
         val userId = currentUser?.id ?: return@LaunchedEffect
         val api=MattermostApi(serverUrl)
         val changes=kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED)
-        var connected=false
+        var connected by mutableStateOf(false)
+        val revisions=mutableMapOf<String,Long>()
+        suspend fun refreshPresence(ids:List<String>) {
+            val before=ids.associateWith { revisions[it] }
+            val result=try {
+                withContext(Dispatchers.IO){api.presence(ids,token)}
+            } catch(cancel:kotlinx.coroutines.CancellationException){ throw cancel }
+              catch(_:Exception){ null }
+            for(id in ids) {
+                if(before[id]!=revisions[id]) continue
+                val value=result?.get(id)
+                if(!value.isNullOrBlank()) extras.statuses[id]=value
+                else if(result!=null || !connected) extras.statuses.remove(id)
+            }
+        }
         launch {
-            snapshotFlow { serverChats.mapNotNull { it.peerId }.distinct().sorted() to foreground }.collectLatest { (ids,visible) ->
-                if(visible && ids.isNotEmpty()) while(isActive) {
-                    val result=withContext(Dispatchers.IO) { runCatching { api.presence(ids,token) }.getOrNull() }
-                    if(result!=null) extras.statuses.putAll(result)
-                    else if(!connected) extras.statuses.clear()
-                    delay(if(connected) 60000L else 20000L)
+            snapshotFlow { Triple(serverChats.mapNotNull { it.peerId }.distinct().sorted(),foreground,connected) }
+                .collectLatest { (ids,visible,_) ->
+                    if(visible && ids.isNotEmpty()) while(isActive) {
+                        val others=ids.filterNot { it==selectedChat?.peerId }
+                        if(others.isNotEmpty()) refreshPresence(others)
+                        delay(if(connected) 45000L else 20000L)
+                    }
+                }
+        }
+        launch {
+            snapshotFlow { Triple(selectedChat?.peerId,foreground,connected) }.collectLatest { (peer,visible,_) ->
+                if(peer!=null && visible) while(isActive) {
+                    refreshPresence(listOf(peer))
+                    delay(10000L)
                 }
             }
         }
@@ -710,7 +732,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
             while(isActive) {
                 try {
                     liveChanges(serverUrl,token).collect { event ->
-                        if(event.socket!=null) extras.socket=event.socket
+                        if(event.socket!=null) {extras.socket=event.socket;connected=true}
                         val id=event.channelId
                         if(event.type=="call_start") {
                             val caller=serverChats.firstOrNull { it.id==id && it.peerId==event.user && event.user!=userId }
@@ -723,7 +745,10 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                             return@collect
                         }
                         if(event.type=="status_change") {
-                            if(event.user.isNotEmpty()) extras.statuses[event.user]=event.status
+                            if(event.user.isNotBlank() && event.status.isNotBlank()) {
+                                revisions[event.user]=(revisions[event.user] ?: 0L)+1L
+                                extras.statuses[event.user]=event.status
+                            }
                             return@collect
                         }
                         if(event.type=="typing") {
@@ -744,6 +769,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                     }
                 } catch(e:Exception) { if(!isActive) return@launch }
                 connected=false
+                extras.statuses.clear()
                 extras.socket=null
                 extras.typing.clear()
                 delay(retry)

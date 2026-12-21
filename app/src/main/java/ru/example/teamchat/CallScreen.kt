@@ -56,7 +56,7 @@ internal fun CallButton(chat:ChatItem,server:String,token:String,me:String) {
         }
         GlassPrompt(onDismissRequest={show=false},title={Text(chat.name)},text={
             Column {
-                Text("Аудиозвонок в Mattermost",style=MaterialTheme.typography.titleMedium)
+                Text("Аудиозвонок в Mattermost",color=MaterialTheme.colorScheme.onSurface,style=MaterialTheme.typography.titleMedium)
                 if(records.isNotEmpty()) {
                     Text("Недавние звонки на устройстве",Modifier.padding(vertical=12.dp))
                     LazyColumn(Modifier.heightIn(max=240.dp)) {
@@ -118,12 +118,12 @@ internal fun CallScreen(token:String?,server:String,standalone:Boolean=false,aut
         val c=MaterialTheme.colorScheme
         if(voice.minimized && !standalone && !voice.ringing) {
             Surface(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=10.dp,vertical=3.dp),
-                shape=CircleShape,color=panelTint(),border=glassEdge()) {
+                shape=CircleShape,color=panelTint(),contentColor=c.onSurface,border=glassEdge()) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                     Row(Modifier.weight(1f).clickable {voice.minimized=false}.padding(start=14.dp).heightIn(min=48.dp),
                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                         GlassIcon(Icons.TwoTone.Call,"Вернуться к звонку",tint=c.primary)
-                        Text(call.chat.name,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
+                        Text(call.chat.name,Modifier.weight(1f),color=c.onSurface,maxLines=1,overflow=TextOverflow.Ellipsis)
                         Text(status,fontSize=13.sp,color=c.primary,maxLines=1)
                     }
                     IconButton(onClick={voice.mute()}) {
@@ -160,7 +160,7 @@ internal fun CallScreen(token:String?,server:String,standalone:Boolean=false,aut
                             }
                         } else Spacer(Modifier.size(48.dp))
                         Box(Modifier.weight(1f),contentAlignment=Alignment.Center) {
-                            Text("ГК Боливар",color=ink.copy(alpha=.78f),fontWeight=FontWeight.Medium)
+                            Text("ГК Боливар",color=ink,fontWeight=FontWeight.Medium)
                         }
                         if(!voice.ringing) {
                             FilledTonalIconButton(onClick={openConversation(call.chat)}) {
@@ -189,7 +189,7 @@ internal fun CallScreen(token:String?,server:String,standalone:Boolean=false,aut
                         if(voice.muted)Text("Микрофон выключен",color=ink,fontSize=14.sp)
                     }
                     Surface(Modifier.fillMaxWidth().widthIn(max=500.dp),shape=RoundedCornerShape(34.dp),
-                        color=c.surface.copy(alpha=.72f),border=glassEdge()) {
+                        color=c.surface.copy(alpha=if(dark).96f else .87f),contentColor=ink,border=glassEdge()) {
                         Column(Modifier.padding(horizontal=8.dp,vertical=16.dp),
                             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(14.dp)) {
                             if(!voice.ringing) RouteControls()
@@ -219,13 +219,13 @@ internal fun CallScreen(token:String?,server:String,standalone:Boolean=false,aut
 
 @Composable
 private fun CallKey(label:String,icon:ImageVector,fill:Color,large:Boolean=false,action:()->Unit) {
-    val ink=if(fill.luminance()>.42f) Color(0xff10263d) else Color.White
+    val ink=if(fill.luminance()>.179f) Color.Black else Color.White
     Column(Modifier.widthIn(max=if(large)125.dp else 98.dp).clip(RoundedCornerShape(18.dp))
         .clickable(onClick=action).padding(3.dp),horizontalAlignment=Alignment.CenterHorizontally,
         verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(if(large)68.dp else 54.dp).background(fill,CircleShape).border(glassEdge(),CircleShape),
             contentAlignment=Alignment.Center){GlassIcon(icon,null,Modifier.size(if(large)32.dp else 26.dp),tint=ink)}
-        Text(label,fontSize=13.sp,lineHeight=16.sp,maxLines=2,
+        Text(label,color=MaterialTheme.colorScheme.onSurface,fontWeight=FontWeight.SemiBold,fontSize=14.sp,lineHeight=18.sp,maxLines=2,
             textAlign=androidx.compose.ui.text.style.TextAlign.Center,overflow=TextOverflow.Ellipsis)
     }
 }
@@ -256,12 +256,12 @@ private fun RouteControls() {
         }
     }
     if(picker) {
-        if(devices.isEmpty()) Text("Подключите гарнитуру в настройках Bluetooth",fontSize=14.sp)
+        if(devices.isEmpty()) Text("Подключите гарнитуру в настройках Bluetooth",color=c.onSurface,fontSize=14.sp)
         devices.forEach { device ->
             TextButton(onClick={voice.route(device);picker=false}) {
                 Text((if(current==device.id)"✓ " else "")+device.productName)
             }
         }
         TextButton(onClick={voice.earpiece();picker=false}) {Text("Разговорный динамик")}
-    } else if(bluetooth!=null) Text(bluetooth.productName.toString(),maxLines=1,fontSize=13.sp)
+    } else if(bluetooth!=null) Text(bluetooth.productName.toString(),color=c.onSurface,maxLines=1,fontSize=14.sp)
 }
