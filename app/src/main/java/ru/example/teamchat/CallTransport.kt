@@ -100,7 +100,7 @@ internal class CallTransport(
                 if(connection.isBlank() || d.optString("connID")!=connection) return@dispatch
                 when(event.removePrefix(PREFIX)) {
                     "join" -> if(!joined) { joined=true; negotiate(servers) }
-                    "error" -> stop("Mattermost Calls отклонил подключение")
+                    "error" -> stop(callRejection(d.optString("data")))
                     "signal" -> receive(JSONObject(d.getString("data")))
                 }
             }
@@ -196,5 +196,22 @@ internal class CallTransport(
         peer?.dispose()
         audio?.dispose()
         source?.dispose()
+    }
+}
+
+internal fun callRejection(detail:String):String {
+    val reason=detail.lowercase()
+    return when {
+        "insufficient permissions" in reason || "forbidden" in reason || "not authorized" in reason ->
+            "У этой учётной записи нет прав на звонок. Проверьте настройки доступа Mattermost Calls (C02)."
+        "calls are disabled" in reason -> "Звонки отключены в этой беседе (C03)."
+        "already connected" in reason -> "Сеанс уже подключён. Завершите предыдущий звонок и повторите (C04)."
+        "because of limits" in reason || "limit reached" in reason -> "Достигнут лимит звонков или участников (C05)."
+        "call has ended" in reason || "no call ongoing" in reason -> "Вызов уже завершён (C06)."
+        "only allow calls in dms" in reason -> "Сервер разрешает звонки только в личных чатах (C07)."
+        "archived channel" in reason -> "В архивном канале звонки недоступны (C08)."
+        "rtcd host" in reason -> "Сервер аудиосвязи недоступен (C09)."
+        "failed to create call" in reason -> "Сервер не смог создать сеанс звонка (C10)."
+        else -> "Mattermost Calls отклонил подключение. Проверьте журнал сервера (C11)."
     }
 }
