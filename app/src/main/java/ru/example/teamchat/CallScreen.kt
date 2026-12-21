@@ -134,8 +134,7 @@ internal fun CallScreen(token:String?,server:String,standalone:Boolean=false,aut
                     IconButton(onClick={voice.end()}) { GlassIcon(Icons.TwoTone.CallEnd,"Завершить",tint=c.error) }
                 }
             }
-            return@key
-        }
+        } else {
         val controls:@Composable ()->Unit = {
             val portrait by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null,call.key) {
                 val id=call.chat.peerId ?: return@produceState
@@ -213,6 +212,7 @@ internal fun CallScreen(token:String?,server:String,standalone:Boolean=false,aut
             val window=(LocalView.current.parent as? DialogWindowProvider)?.window
             SideEffect { window?.setLayout(-1,-1) }
             controls()
+        }
         }
     }
 }
