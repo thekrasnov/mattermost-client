@@ -170,6 +170,7 @@ internal fun CallScreen(token:String?,server:String,standalone:Boolean=false,aut
                     }
                     Column(Modifier.padding(vertical=12.dp),horizontalAlignment=Alignment.CenterHorizontally,
                         verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        VideoPanel(call, compact) {
                         Box(Modifier.size((diameter+48).dp),contentAlignment=Alignment.Center) {
                             if(start==0L) {
                                 val pulse=rememberInfiniteTransition(label="Вызов")
@@ -181,6 +182,7 @@ internal fun CallScreen(token:String?,server:String,standalone:Boolean=false,aut
                             }
                             Box(Modifier.border(glassEdge(),CircleShape).background(c.surface.copy(alpha=.48f),CircleShape)
                                 .padding(6.dp)){ ProfileAvatar(call.chat.initials,portrait,diameter) }
+                        }
                         }
                         Text(call.chat.name,color=ink,fontWeight=FontWeight.Bold,
                             style=MaterialTheme.typography.headlineMedium,maxLines=2,overflow=TextOverflow.Ellipsis,

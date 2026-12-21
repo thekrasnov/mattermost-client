@@ -134,6 +134,7 @@ internal object VoiceCalls {
     var line by mutableStateOf<Line?>(null); private set
     var minimized by mutableStateOf(false)
     var ringing by mutableStateOf(false); private set
+    var videoServers = emptyList<PeerConnection.IceServer>(); private set
     var since by mutableLongStateOf(0L); private set
     var muted by mutableStateOf(false); private set
     var speaker by mutableStateOf(false); private set
@@ -183,6 +184,7 @@ internal object VoiceCalls {
         line=call
         answered=call.incomingId.isNotBlank()
         connected=false
+        videoServers=emptyList()
         since=0
         muted=false
         speaker=false
@@ -214,6 +216,7 @@ internal object VoiceCalls {
                     { connected=true; update() },{ answered=true; update() },{ end(it) })
                 engine=transport
                 transport.mute(muted)
+                videoServers=servers
                 transport.start(call.server,call.token,servers)
             } catch(e:CancellationException) { throw e }
             catch(e:Exception) {
@@ -276,6 +279,7 @@ internal object VoiceCalls {
         }
         line=null
         ringing=false
+        videoServers=emptyList()
         since=0
         job?.cancel()
         watch?.cancel()

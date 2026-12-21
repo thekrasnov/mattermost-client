@@ -39,10 +39,13 @@ internal fun sdpPacket(sequence:Int,json:String):ByteArray {
 
 private val callsClient by lazy { OkHttpClient.Builder().pingInterval(12,TimeUnit.SECONDS).followRedirects(false).build() }
 private var factory:PeerConnectionFactory?=null
-private fun rtc(ctx:Context):PeerConnectionFactory {
+internal fun rtc(ctx:Context):PeerConnectionFactory {
     factory?.let { return it }
     PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(ctx.applicationContext).createInitializationOptions())
-    return PeerConnectionFactory.builder().createPeerConnectionFactory().also { factory=it }
+    return PeerConnectionFactory.builder()
+        .setVideoEncoderFactory(SoftwareVideoEncoderFactory())
+        .setVideoDecoderFactory(SoftwareVideoDecoderFactory())
+        .createPeerConnectionFactory().also { factory=it }
 }
 
 internal class CallTransport(
