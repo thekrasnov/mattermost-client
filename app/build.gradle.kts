@@ -36,7 +36,7 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = ".compact"
         }
         release {
             signingConfig = signingConfigs.getByName("release")
