@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   release:
-    if: github.event.before == '42a3c78b0568f8e0b5f785a6704475df8e2b5a69'
+    if: github.event.before == '685684c9ecbf205be1b31f9b1cfc5e28478ddcf5'
     runs-on: ubuntu-latest
     env:
       RELEASE_TAG: v1.0.3
@@ -17,7 +17,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v7
         with:
-          ref: 42a3c78b0568f8e0b5f785a6704475df8e2b5a69
+          ref: 054821da5c07be9f0d5eaf36b361a370342cf06e
 
       - name: Set up Java
         uses: actions/setup-java@v6
@@ -68,4 +68,4 @@ jobs:
       - name: Publish APK as a GitHub Release asset
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$RELEASE_TAG" app/build/outputs/apk/release/app-release.apk --title "$RELEASE_TAG" --notes "ГК Боливар для Android 1.0.3. Экран входящего аудиозвонка, ответ и отклонение из уведомления, пропущенные вызовы и настройки звонков." --target 42a3c78b0568f8e0b5f785a6704475df8e2b5a69
+        run: gh release create "$RELEASE_TAG" app/build/outputs/apk/release/app-release.apk --title "$RELEASE_TAG" --notes "ГК Боливар для Android 1.0.3. Экран входящего аудиозвонка, ответ и отклонение из уведомления, пропущенные вызовы и настройки звонков." --target 054821da5c07be9f0d5eaf36b361a370342cf06e
