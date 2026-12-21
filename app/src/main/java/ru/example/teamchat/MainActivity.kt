@@ -2,8 +2,6 @@ package ru.example.teamchat
 import androidx.compose.material.icons.twotone.*
 import androidx.compose.material.icons.automirrored.twotone.*
 
-import androidx.compose.foundation.text.appendInlineContent
-import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.runtime.key
 import androidx.compose.material.icons.filled.Work
 
@@ -82,6 +80,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -173,11 +172,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
@@ -2437,6 +2433,31 @@ private fun ConversationScreen(
         }
         isLoadingMessages=false
     }
+    // Follow the bottom only if it was visible before the IME or composer resized.
+    val bottomSlack = with(LocalDensity.current) { 12.dp.roundToPx() }
+    LaunchedEffect(messageListState, chat.id, bottomSlack, isLoadingMessages) {
+        if (isLoadingMessages) return@LaunchedEffect
+        var previousHeight = 0
+        var pinned = false
+        snapshotFlow {
+            val info = messageListState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()
+            val atBottom = last != null && last.index == info.totalItemsCount - 1 &&
+                last.offset + last.size <= info.viewportEndOffset - info.afterContentPadding + bottomSlack
+            Triple(info.viewportSize.height - info.afterContentPadding, atBottom, messageListState.isScrollInProgress)
+        }.collect { (height, atBottom, scrolling) ->
+            val follow = height > 0 && height < previousHeight && pinned && !scrolling
+            previousHeight = height
+            pinned = atBottom
+            if (follow && !atBottom && !messageListState.isScrollInProgress) {
+                // A user drag can cancel this scroll without cancelling the observer.
+                launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                    messageListState.scrollBy(1_000_000f)
+                }
+                pinned = !messageListState.canScrollForward
+            }
+        }
+    }
     var opened by remember(chat.id) { mutableStateOf(false) }
     LaunchedEffect(chat.id, isLoadingMessages, messages.lastOrNull()?.postId) {
         if (!isLoadingMessages && messages.isNotEmpty()) {
@@ -2893,34 +2914,14 @@ private fun ConversationScreen(
                         Column(Modifier.widthIn(max = 340.dp).padding(horizontal = 10.dp, vertical = 6.dp)) {
                             if(message.replyId.isNotBlank()) {
                                 val original = byId[message.replyId]
-                                Column(Modifier.fillMaxWidth().clickable {jumpTo(message.replyId)}.background(ink.copy(alpha=.12f),RoundedCornerShape(10.dp)).padding(8.dp)) {
+                                Column(Modifier.clickable {jumpTo(message.replyId)}.background(ink.copy(alpha=.12f),RoundedCornerShape(10.dp)).padding(8.dp)) {
                                     Text("Ответ",color=ink,fontSize=12.sp,fontWeight=FontWeight.Bold)
                                     Text(original?.summary() ?: "Исходное сообщение недоступно",color=ink,maxLines=2,overflow=TextOverflow.Ellipsis,fontSize=13.sp)
                                 }
                             }
                             val textOnly = message.audioFileId == null && message.attachments.isEmpty()
                             if (textOnly) {
-                                Text(
-                                    buildAnnotatedString {
-                                        append(chatLinks(message.text,context))
-                                        append("  ")
-                                        withStyle(SpanStyle(fontSize = 12.sp, color = ink.copy(alpha=.92f))) {
-                                            append(message.time)
-                                        }
-                                        if (message.mine) {
-                                            append(" ")
-                                            appendInlineContent("receipt", if(message.read) "Прочитано" else "Отправлено")
-                                        }
-                                    },
-                                    inlineContent = if (!message.mine) emptyMap() else mapOf(
-                                        "receipt" to InlineTextContent(androidx.compose.ui.text.Placeholder(
-                                            18.sp, 16.sp, androidx.compose.ui.text.PlaceholderVerticalAlign.TextCenter
-                                        )) { ReceiptIcon(message.read, ink) }
-                                    ),
-                                    color = ink,
-                                    fontSize = sizeSp.sp,
-                                    lineHeight = (sizeSp+5).sp
-                                )
+                                CompactMessageText(message, sizeSp, ink)
                             } else {
                                 if (message.audioFileId != null && sessionToken != null) {
                                     AudioMessageBubble(
