@@ -2,26 +2,22 @@ name: Build and publish Android release
 
 on:
   push:
-    tags:
-      - "v*"
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag, for example v0.6.0"
-        required: true
-        type: string
+    branches: ["android-1.0.3"]
 
 permissions:
   contents: write
 
 jobs:
   release:
+    if: github.event.before == '42a3c78b0568f8e0b5f785a6704475df8e2b5a69'
     runs-on: ubuntu-latest
     env:
-      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      RELEASE_TAG: v1.0.3
     steps:
       - name: Check out source
         uses: actions/checkout@v7
+        with:
+          ref: 42a3c78b0568f8e0b5f785a6704475df8e2b5a69
 
       - name: Set up Java
         uses: actions/setup-java@v6
@@ -72,4 +68,4 @@ jobs:
       - name: Publish APK as a GitHub Release asset
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$RELEASE_TAG" app/build/outputs/apk/release/app-release.apk --title "$RELEASE_TAG" --generate-notes --target "$GITHUB_SHA"
+        run: gh release create "$RELEASE_TAG" app/build/outputs/apk/release/app-release.apk --title "$RELEASE_TAG" --notes "ГК Боливар для Android 1.0.3. Экран входящего аудиозвонка, ответ и отклонение из уведомления, пропущенные вызовы и настройки звонков." --target 42a3c78b0568f8e0b5f785a6704475df8e2b5a69
