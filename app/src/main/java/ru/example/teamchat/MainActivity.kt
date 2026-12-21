@@ -433,6 +433,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         clearExpiredAttachmentCache(this)
+        if(intent.getBooleanExtra("show_voice",false)) VoiceCalls.minimized=false
         requestedChatChannelId.value = intent.getStringExtra("open_channel_id")
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -451,6 +452,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if(intent.getBooleanExtra("show_voice",false)) VoiceCalls.minimized=false
         requestedChatChannelId.value = intent.getStringExtra("open_channel_id")
     }
 }
@@ -1037,8 +1039,16 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
     }
 
     MaterialTheme(colorScheme = appColorScheme) {
-        CallScreen(sessionToken,serverUrl)
+        Column(Modifier.fillMaxSize()) {
+        CallScreen(sessionToken,serverUrl,openConversation={ chat ->
+            VoiceCalls.minimized=true
+            if (selectedChat?.id != chat.id) {
+                selectedSection="Чаты"
+                openChat(chat)
+            }
+        })
         AnimatedContent(
+            modifier=Modifier.weight(1f),
             targetState = selectedChat,
             transitionSpec = {
                 val enteringChat = targetState != null
@@ -1170,6 +1180,7 @@ private fun TeamChatApp(requestedChatChannelId: String? = null, onRequestedChatC
                 }
             )
           }
+        }
         }
         if (showUpdatePrompt && pendingUpdateUri != null) {
             GlassPrompt(

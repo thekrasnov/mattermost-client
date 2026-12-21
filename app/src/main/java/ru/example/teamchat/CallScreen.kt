@@ -3,6 +3,20 @@ import androidx.compose.material.icons.twotone.*
 import androidx.compose.material.icons.automirrored.twotone.*
 
 import android.Manifest
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import android.content.pm.PackageManager
@@ -35,7 +49,7 @@ internal fun CallButton(chat:ChatItem,server:String,token:String,me:String) {
         if(it) VoiceCalls.start(ctx,Line(chat,server,token,me))
         else VoiceCalls.problem="Для разговора нужен доступ к микрофону"
     }
-    IconButton(onClick={show=true}) { GlassIcon(Icons.TwoTone.Call,"Аудиозвонок") }
+    IconButton(onClick={if(VoiceCalls.line!=null) VoiceCalls.minimized=false else show=true}) { GlassIcon(Icons.TwoTone.Call,"Аудиозвонок") }
     if(show) {
         val records by produceState<List<CallRecord>>(emptyList(),chat.id) {
             value=withContext(Dispatchers.IO) { ChatCache(ctx,token,server).calls().filter { it.channel==chat.id } }
@@ -65,7 +79,7 @@ internal fun CallButton(chat:ChatItem,server:String,token:String,me:String) {
 private fun clock(s:Long)="%02d:%02d".format(s/60,s%60)
 
 @Composable
-internal fun CallScreen(token:String?,server:String,standalone:Boolean=false,autoAnswer:Boolean=false,consumed:()->Unit={}) {
+internal fun CallScreen(token:String?,server:String,standalone:Boolean=false,autoAnswer:Boolean=false,consumed:()->Unit={},openConversation:(ChatItem)->Unit={}) {
     val ctx=LocalContext.current
     val voice=VoiceCalls
     val call=voice.line
@@ -95,49 +109,159 @@ internal fun CallScreen(token:String?,server:String,standalone:Boolean=false,aut
         LaunchedEffect(start) {
             if(start!=0L) while(isActive) { elapsed=(SystemClock.elapsedRealtime()-start)/1000; delay(500) }
         }
+        val status=when {
+            voice.ringing -> "Входящий аудиозвонок"
+            start!=0L -> clock(elapsed)
+            call.incomingId.isEmpty() -> "Вызываем…"
+            else -> "Подключаемся…"
+        }
+        val c=MaterialTheme.colorScheme
+        if(voice.minimized && !standalone && !voice.ringing) {
+            Surface(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=10.dp,vertical=3.dp),
+                shape=CircleShape,color=panelTint(),border=glassEdge()) {
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).clickable {voice.minimized=false}.padding(start=14.dp).heightIn(min=48.dp),
+                        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        GlassIcon(Icons.TwoTone.Call,"Вернуться к звонку",tint=c.primary)
+                        Text(call.chat.name,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
+                        Text(status,fontSize=13.sp,color=c.primary,maxLines=1)
+                    }
+                    IconButton(onClick={voice.mute()}) {
+                        GlassIcon(if(voice.muted) Icons.TwoTone.MicOff else Icons.TwoTone.Mic,
+                            if(voice.muted)"Включить микрофон" else "Выключить микрофон",
+                            tint=if(voice.muted)c.error else c.onSurface)
+                    }
+                    IconButton(onClick={voice.end()}) { GlassIcon(Icons.TwoTone.CallEnd,"Завершить",tint=c.error) }
+                }
+            }
+            return@key
+        }
         val controls:@Composable ()->Unit = {
-            Surface(shape=panelShape,border=glassEdge(),color=panelTint()) {
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp),horizontalAlignment=Alignment.CenterHorizontally,
-                    verticalArrangement=Arrangement.spacedBy(18.dp)) {
-                    val portrait by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null,call.key) {
-                        val id=call.chat.peerId ?: return@produceState
-                        value=withContext(Dispatchers.IO) {
-                            runCatching { decodeAvatar(MattermostApi(call.server).profileImage(id,call.token)) }.getOrNull()
-                        }
-                    }
-                    ProfileAvatar(call.chat.initials,portrait,92)
-                    Text(call.chat.name,style=MaterialTheme.typography.headlineSmall,maxLines=2)
-                    Text(when {
-                        voice.ringing -> "Входящий аудиозвонок"
-                        start!=0L -> clock(elapsed)
-                        call.incomingId.isEmpty() -> "Вызываем…"
-                        else -> "Подключаемся…"
-                    })
-                    if(!voice.ringing) {
-                        Row(horizontalArrangement=Arrangement.spacedBy(16.dp)) {
-                            FilledTonalIconToggleButton(checked=voice.muted,onCheckedChange={voice.mute()}) {
-                                GlassIcon(if(voice.muted) Icons.TwoTone.MicOff else Icons.TwoTone.Mic,"Микрофон")
+            val portrait by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null,call.key) {
+                val id=call.chat.peerId ?: return@produceState
+                value=withContext(Dispatchers.IO) {
+                    runCatching { decodeAvatar(MattermostApi(call.server).profileImage(id,call.token)) }.getOrNull()
+                }
+            }
+            val dark=c.surface.luminance()<.4f
+            val base=if(dark)Color(0xff101c2a) else Color(0xffe6f4ff)
+            val wash=androidx.compose.ui.graphics.lerp(base,c.primary,if(dark).24f else .17f)
+            val ink=if(dark)Color.White else Color(0xff10263d)
+            BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(wash,base,wash)))
+                .safeDrawingPadding().padding(horizontal=16.dp,vertical=12.dp)) {
+                val height=maxHeight
+                val compact=height<560.dp
+                val diameter=if(compact)88 else 128
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min=height),
+                    horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.SpaceBetween){
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        if(!voice.ringing && !standalone) {
+                            FilledTonalIconButton(onClick={voice.minimized=true}) {
+                                GlassIcon(Icons.TwoTone.KeyboardArrowDown,"Свернуть звонок")
                             }
-                            FilledTonalIconToggleButton(checked=voice.speaker,onCheckedChange={voice.route()}) {
-                                GlassIcon(if(voice.speaker) Icons.TwoTone.VolumeUp else Icons.TwoTone.Hearing,"Громкая связь")
+                        } else Spacer(Modifier.size(48.dp))
+                        Box(Modifier.weight(1f),contentAlignment=Alignment.Center) {
+                            Text("ГК Боливар",color=ink.copy(alpha=.78f),fontWeight=FontWeight.Medium)
+                        }
+                        if(!voice.ringing) {
+                            FilledTonalIconButton(onClick={openConversation(call.chat)}) {
+                                GlassIcon(Icons.TwoTone.Forum,"Перейти в чат")
                             }
-                        }
-                        voice.devices().forEach { device ->
-                            TextButton(onClick={voice.route(device)}) { Text("Bluetooth · "+device.productName) }
-                        }
+                        } else Spacer(Modifier.size(48.dp))
                     }
-                    Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                        if(voice.ringing) Button(colors=ButtonDefaults.buttonColors(containerColor=Color(0xff087849)),onClick={
-                            permission.launch(Manifest.permission.RECORD_AUDIO)
-                        }) { Text("Принять",color=Color.White) }
-                        Button(colors=ButtonDefaults.buttonColors(containerColor=Color(0xffbd2639)),onClick={voice.end(decline=true)}) {
-                            Text(if(voice.ringing) "Отклонить" else "Завершить",color=Color.White)
+                    Column(Modifier.padding(vertical=12.dp),horizontalAlignment=Alignment.CenterHorizontally,
+                        verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.size((diameter+48).dp),contentAlignment=Alignment.Center) {
+                            if(start==0L) {
+                                val pulse=rememberInfiniteTransition(label="Вызов")
+                                val fraction by pulse.animateFloat(0f,1f,
+                                    infiniteRepeatable(tween(1600,easing=LinearEasing)),label="Волна")
+                                Box(Modifier.size(diameter.dp).graphicsLayer {
+                                    scaleX=1f+.34f*fraction;scaleY=scaleX;alpha=1f-fraction
+                                }.background(c.primary.copy(alpha=.25f),CircleShape))
+                            }
+                            Box(Modifier.border(glassEdge(),CircleShape).background(c.surface.copy(alpha=.48f),CircleShape)
+                                .padding(6.dp)){ ProfileAvatar(call.chat.initials,portrait,diameter) }
+                        }
+                        Text(call.chat.name,color=ink,fontWeight=FontWeight.Bold,
+                            style=MaterialTheme.typography.headlineMedium,maxLines=2,overflow=TextOverflow.Ellipsis,
+                            textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                        Text(status,color=ink,fontSize=19.sp)
+                        if(voice.muted)Text("Микрофон выключен",color=ink,fontSize=14.sp)
+                    }
+                    Surface(Modifier.fillMaxWidth().widthIn(max=500.dp),shape=RoundedCornerShape(34.dp),
+                        color=c.surface.copy(alpha=.72f),border=glassEdge()) {
+                        Column(Modifier.padding(horizontal=8.dp,vertical=16.dp),
+                            horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                            if(!voice.ringing) RouteControls()
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+                                CallKey(if(voice.ringing)"Отклонить" else "Завершить",Icons.TwoTone.CallEnd,
+                                    Color(0xffc42c40),large=true){voice.end(decline=true)}
+                                if(voice.ringing) CallKey("Ответить",Icons.TwoTone.Call,Color(0xff087849),large=true) {
+                                    permission.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
                         }
                     }
                 }
             }
         }
         if(standalone) controls()
-        else Dialog(onDismissRequest={},properties=DialogProperties(dismissOnBackPress=false,dismissOnClickOutside=false)) { controls() }
+        else Dialog(onDismissRequest={if(!voice.ringing)voice.minimized=true},
+            properties=DialogProperties(usePlatformDefaultWidth=false,dismissOnBackPress=!voice.ringing,
+                dismissOnClickOutside=false,decorFitsSystemWindows=false)) {
+            val window=(LocalView.current.parent as? DialogWindowProvider)?.window
+            SideEffect { window?.setLayout(-1,-1) }
+            controls()
+        }
     }
+}
+
+@Composable
+private fun CallKey(label:String,icon:ImageVector,fill:Color,large:Boolean=false,action:()->Unit) {
+    val ink=if(fill.luminance()>.42f) Color(0xff10263d) else Color.White
+    Column(Modifier.widthIn(max=if(large)125.dp else 98.dp).clip(RoundedCornerShape(18.dp))
+        .clickable(onClick=action).padding(3.dp),horizontalAlignment=Alignment.CenterHorizontally,
+        verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(if(large)68.dp else 54.dp).background(fill,CircleShape).border(glassEdge(),CircleShape),
+            contentAlignment=Alignment.Center){GlassIcon(icon,null,Modifier.size(if(large)32.dp else 26.dp),tint=ink)}
+        Text(label,fontSize=13.sp,lineHeight=16.sp,maxLines=2,
+            textAlign=androidx.compose.ui.text.style.TextAlign.Center,overflow=TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun RouteControls() {
+    val voice=VoiceCalls
+    val c=MaterialTheme.colorScheme
+    var picker by remember { mutableStateOf(false) }
+    var devices by remember { mutableStateOf(voice.devices()) }
+    var current by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while(isActive) {
+            devices=voice.devices()
+            current=voice.routeId()
+            delay(1000)
+        }
+    }
+    val bluetooth=devices.firstOrNull{it.id==current}
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+        CallKey(if(voice.muted)"Включить" else "Микрофон",
+            if(voice.muted)Icons.TwoTone.MicOff else Icons.TwoTone.Mic,
+            if(voice.muted)c.error else c.surfaceVariant){voice.mute()}
+        CallKey("Динамик",if(voice.speaker)Icons.TwoTone.VolumeUp else Icons.TwoTone.Hearing,
+            if(voice.speaker)c.primary else c.surfaceVariant){voice.route()}
+        if(android.os.Build.VERSION.SDK_INT>=31) {
+            CallKey("Bluetooth",Icons.TwoTone.Bluetooth,if(bluetooth!=null)c.primary else c.surfaceVariant){picker=!picker}
+        }
+    }
+    if(picker) {
+        if(devices.isEmpty()) Text("Подключите гарнитуру в настройках Bluetooth",fontSize=14.sp)
+        devices.forEach { device ->
+            TextButton(onClick={voice.route(device);picker=false}) {
+                Text((if(current==device.id)"✓ " else "")+device.productName)
+            }
+        }
+        TextButton(onClick={voice.earpiece();picker=false}) {Text("Разговорный динамик")}
+    } else if(bluetooth!=null) Text(bluetooth.productName.toString(),maxLines=1,fontSize=13.sp)
 }

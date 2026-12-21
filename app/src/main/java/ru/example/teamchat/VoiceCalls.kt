@@ -45,7 +45,7 @@ private fun callNotice(ctx:Context,line:Line,incoming:Boolean):Notification {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),flags)
     val open=if(incoming) screen(false) else PendingIntent.getActivity(ctx,90224,
         Intent(ctx,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra("open_channel_id",line.chat.id),flags)
+            .putExtra("open_channel_id",line.chat.id).putExtra("show_voice",true),flags)
     val end=PendingIntent.getBroadcast(ctx,90225,Intent(ctx,EndCallReceiver::class.java).setAction(line.key),flags)
     val builder=Notification.Builder(ctx,id).setSmallIcon(android.R.drawable.sym_action_call)
         .setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_PRIVATE)
@@ -124,6 +124,7 @@ internal object VoiceCalls {
     private var connected=false
     private val seen=linkedSetOf<String>()
     var line by mutableStateOf<Line?>(null); private set
+    var minimized by mutableStateOf(false)
     var ringing by mutableStateOf(false); private set
     var since by mutableLongStateOf(0L); private set
     var muted by mutableStateOf(false); private set
@@ -139,6 +140,7 @@ internal object VoiceCalls {
             val store=MattermostSessionStore(ctx)
             if(store.readToken()!=call.token || store.serverUrl!=call.server) return@launch
             problem=""
+            minimized=false
             ringing=true
             line=call
             runCatching { ctx.getSystemService(NotificationManager::class.java).notify(RING,callNotice(ctx,call,true)) }
@@ -169,6 +171,7 @@ internal object VoiceCalls {
         timeout?.cancel()
         ringing=false
         ctx.getSystemService(NotificationManager::class.java).cancel(RING)
+        minimized=false
         line=call
         answered=call.incomingId.isNotBlank()
         connected=false
@@ -225,6 +228,20 @@ internal object VoiceCalls {
                 speaker=audio.isSpeakerphoneOn
             }
         }.onFailure { android.widget.Toast.makeText(ctx,"Аудиоустройство недоступно",0).show() }
+    }
+    fun routeId():Int {
+        if(Build.VERSION.SDK_INT<31 || !running) return 0
+        val current=runCatching { audio.communicationDevice }.getOrNull()
+        speaker=current?.type==AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        return current?.id ?: 0
+    }
+    fun earpiece() {
+        if(Build.VERSION.SDK_INT>=31) {
+            val device=runCatching { audio.availableCommunicationDevices.firstOrNull {
+                it.type==AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+            } }.getOrNull()
+            if(device!=null) route(device) else android.widget.Toast.makeText(ctx,"Разговорный динамик недоступен",0).show()
+        }
     }
     fun devices():List<AudioDeviceInfo> = if(Build.VERSION.SDK_INT>=31)
         runCatching { audio.availableCommunicationDevices.filter { it.type==AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type==AudioDeviceInfo.TYPE_BLE_HEADSET } }.getOrDefault(emptyList()) else emptyList()

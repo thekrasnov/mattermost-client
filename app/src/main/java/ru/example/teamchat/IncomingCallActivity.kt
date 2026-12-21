@@ -47,12 +47,23 @@ class IncomingCallActivity:ComponentActivity() {
             } else {
                 val dark=isSystemInDarkTheme()
                 MaterialTheme(colorScheme=if(dark) darkColorScheme() else lightColorScheme()) {
-                    val c=MaterialTheme.colorScheme
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
-                        c.primaryContainer,c.surface,c.secondaryContainer))).safeDrawingPadding().padding(16.dp),
-                        contentAlignment=Alignment.Center) {
-                        CallScreen(call.token,call.server,standalone=true,autoAnswer=answer,consumed={answer=false})
-                    }
+                    CallScreen(call.token,call.server,standalone=true,autoAnswer=answer,
+                        consumed={answer=false},openConversation={ chat ->
+                            val guard=getSystemService(android.app.KeyguardManager::class.java)
+                            fun openChat() {
+                                if(VoiceCalls.line!==call || guard.isDeviceLocked) return
+                                VoiceCalls.minimized=true
+                                startActivity(Intent(this@IncomingCallActivity,MainActivity::class.java)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                    .putExtra("open_channel_id",chat.id))
+                                finish()
+                            }
+                            if(guard.isKeyguardLocked) guard.requestDismissKeyguard(this@IncomingCallActivity,
+                                object:android.app.KeyguardManager.KeyguardDismissCallback(){
+                                    override fun onDismissSucceeded(){openChat()}
+                                })
+                            else openChat()
+                        })
                 }
             }
         }
