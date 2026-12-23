@@ -2,22 +2,26 @@ name: Build and publish Android release
 
 on:
   push:
-    branches: ["publish-android-1.1.0"]
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, for example v0.6.0"
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 jobs:
   release:
-    if: github.event.before == '37540bfe757af201f4f5d5fc147a7e73e9e25a38'
     runs-on: ubuntu-latest
     env:
-      RELEASE_TAG: v1.1.0
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - name: Check out source
         uses: actions/checkout@v7
-        with:
-          ref: 37540bfe757af201f4f5d5fc147a7e73e9e25a38
 
       - name: Set up Java
         uses: actions/setup-java@v6
@@ -68,4 +72,4 @@ jobs:
       - name: Publish APK as a GitHub Release asset
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$RELEASE_TAG" app/build/outputs/apk/release/app-release.apk --title "$RELEASE_TAG" --notes "Видеозвонки один на один. Во время личного звонка нажмите «Видео». Собеседник может принять или отклонить приглашение. Можно менять камеру и выключать видео, продолжая разговор. Для видео обоим участникам нужна версия 1.1.0. Функция проходит тестирование, передача видео на двух телефонах пока не подтверждена." --target "37540bfe757af201f4f5d5fc147a7e73e9e25a38" --latest
+        run: gh release create "$RELEASE_TAG" app/build/outputs/apk/release/app-release.apk --title "$RELEASE_TAG" --generate-notes --target "$GITHUB_SHA"
